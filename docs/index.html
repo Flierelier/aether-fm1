@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AETHER-FM1 — Complete User Manual &amp; Ambient Guide</title>
+<style>
+  @page {
+    size: A4;
+    margin: 12mm 13mm 14mm 13mm;
+    @bottom-left {
+      content: "AETHER-FM1  •  Dedicated Ambient & Frippertronics Firmware for M-VAVE FM-1";
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      font-size: 7.5pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      font-size: 7.5pt;
+      color: #64748b;
+    }
+  }
+  @page :first { margin-top: 10mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #0f172a;
+    font-size: 9.2pt;
+    line-height: 1.46;
+    margin: 0;
+    padding: 0;
+    background: #f1f5f9;
+  }
+  .container {
+    max-width: 860px;
+    margin: 24px auto;
+    padding: 28px 34px;
+    background: #ffffff;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+  }
+  @media print {
+    body { background: #ffffff; }
+    .container { max-width: none; margin: 0; padding: 0; border-radius: 0; box-shadow: none; }
+    .web-bar { display: none !important; }
+  }
+  .web-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    font-size: 8.8pt;
+    font-weight: 700;
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    color: #0f172a;
+    background: #f8fafc;
+  }
+  .btn-primary {
+    background: #0ea5e9;
+    color: #ffffff;
+    border-color: #0284c7;
+  }
+  .btn-dark {
+    background: #0f172a;
+    color: #38bdf8;
+    border-color: #1e293b;
+  }
+
+  .hero {
+    background: linear-gradient(135deg, #070b18 0%, #111c3a 55%, #19264d 100%);
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 20px 22px 18px 22px;
+    margin-bottom: 14px;
+    border: 1px solid #1e293b;
+  }
+  .hero-badge {
+    display: inline-block;
+    font-size: 7.5pt;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    padding: 3px 9px;
+    border-radius: 99px;
+    margin-bottom: 8px;
+  }
+  .hero h1 {
+    margin: 0 0 4px 0;
+    font-size: 24pt;
+    letter-spacing: 1px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+  .hero .subtitle {
+    margin: 0 0 12px 0;
+    font-size: 10.5pt;
+    color: #cbd5e1;
+    font-weight: 400;
+  }
+  .hero-meta {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 8pt;
+    color: #94a3b8;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+    padding-top: 9px;
+  }
+  .hero-meta span strong { color: #e2e8f0; }
+
+  h2 {
+    font-size: 13pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 16px 0 7px 0;
+    padding-bottom: 4px;
+    border-bottom: 2px solid #0ea5e9;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    page-break-after: avoid;
+  }
+  h2 .num {
+    background: #0f172a;
+    color: #38bdf8;
+    font-size: 8.5pt;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  h3 {
+    font-size: 10pt;
+    font-weight: 700;
+    color: #1e293b;
+    margin: 11px 0 4px 0;
+    page-break-after: avoid;
+  }
+  p { margin: 0 0 7px 0; }
+  ul, ol { margin: 0 0 8px 0; padding-left: 17px; }
+  li { margin-bottom: 3px; }
+
+  .page-break { page-break-before: always; }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 9px;
+  }
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 680px) {
+    .grid-2, .grid-4 { grid-template-columns: 1fr; }
+    .container { padding: 16px; margin: 0; border-radius: 0; }
+  }
+  .card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    padding: 9px 11px;
+    page-break-inside: avoid;
+  }
+  .card-title {
+    font-weight: 800;
+    font-size: 9.2pt;
+    margin-bottom: 3px;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .dot-amber { background: #f59e0b; }
+  .dot-cyan { background: #06b6d4; }
+  .dot-indigo { background: #6366f1; }
+  .dot-rose { background: #f43f5e; }
+  .dot-green { background: #10b981; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0 10px 0;
+    font-size: 8.4pt;
+    page-break-inside: avoid;
+  }
+  th {
+    background: #0f172a;
+    color: #f8fafc;
+    text-align: left;
+    padding: 5px 7px;
+    font-weight: 700;
+    font-size: 8pt;
+    letter-spacing: 0.3px;
+  }
+  td {
+    padding: 4.5px 7px;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #f8fafc; }
+
+  .key {
+    display: inline-block;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 7.8pt;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #e2e8f0;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    white-space: nowrap;
+  }
+  .key-dark  { background: #0f172a; color: #38bdf8; border-color: #1e293b; }
+  .key-amber { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+  .key-cyan  { background: #cffafe; color: #155e75; border-color: #67e8f9; }
+  .key-green { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+  .key-rose  { background: #ffe4e6; color: #9f1239; border-color: #fda4af; }
+
+  .callout {
+    background: #eff6ff;
+    border-left: 4px solid #0ea5e9;
+    border-radius: 0 6px 6px 0;
+    padding: 8px 11px;
+    margin: 8px 0;
+    font-size: 8.6pt;
+    page-break-inside: avoid;
+  }
+  .callout-amber { background: #fffbeb; border-left-color: #f59e0b; }
+  .callout-green { background: #ecfdf5; border-left-color: #10b981; }
+  .callout strong { color: #0f172a; }
+
+  .recipe {
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 7px 10px;
+    margin-bottom: 6px;
+    background: #ffffff;
+    font-size: 8.6pt;
+    line-height: 1.38;
+    page-break-inside: avoid;
+  }
+  .recipe ol { margin: 0; padding-left: 16px; }
+  .recipe li { margin-bottom: 1.5px; }
+  .recipe-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 3px;
+  }
+  .recipe-title { font-weight: 800; font-size: 9.4pt; color: #0f172a; }
+  .recipe-tag {
+    font-size: 7.4pt;
+    font-weight: 700;
+    color: #0369a1;
+    background: #e0f2fe;
+    padding: 1px 7px;
+    border-radius: 99px;
+  }
+  .svg-wrap { margin: 8px 0 10px 0; text-align: center; page-break-inside: avoid; }
+  .caption { font-size: 7.8pt; color: #64748b; margin-top: 3px; text-align: center; }
+  .small { font-size: 8.2pt; color: #475569; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="web-bar">
+  <a class="btn btn-primary" href="flash.html">⚡ Flash AETHER-FM1 in Chrome (USB-C)</a>
+  <a class="btn btn-dark" href="AETHER-FM1-Manual-EN.pdf" download>📄 Download PDF Manual (EN)</a>
+  <a class="btn" href="https://github.com/Flierelier/aether-fm1/releases/latest">📦 GitHub Releases (.fwsc)</a>
+  <a class="btn" href="https://github.com/Flierelier/aether-fm1">💻 Source Code (GPL-3.0)</a>
+</div>
+
+<!-- ==================== PAGE 1 ==================== -->
+<div class="hero">
+  <div class="hero-badge">Dedicated Hardware Firmware • v1.0 • 8 Eno Presets + Zen Random</div>
+  <h1>AETHER-FM1</h1>
+  <div class="subtitle">Tactile 2D Acoustic Physics &amp; Frippertronics Ambient Synthesizer for the M-VAVE FM-1</div>
+  <div class="hero-meta">
+    <span><strong>Hardware:</strong> M-VAVE FM-1 (JieLi AC791N / pi32v2)</span>
+    <span><strong>Audio:</strong> 44.118 kHz • 100% 32-bit Fixed-Point SRAM DSP</span>
+    <span><strong>Free Heap:</strong> ~150 KiB (&gt;3× SDK minimum)</span>
+    <span><strong>Effects:</strong> Stereo Chorus • Ping-Pong Delay • Frippertronics • Shimmer</span>
+  </div>
+</div>
+
+<h2><span class="num">01</span> Philosophy &amp; Sound Ecosystem</h2>
+<p>
+  <strong>AETHER-FM1</strong> transforms your M-VAVE FM-1 into a dedicated, non-linear pocket ambient instrument inspired by <strong>Brian Eno</strong> (<em>Music for Airports</em>, <em>Discreet Music</em>, <em>Apollo</em>, <em>The Plateaux of Mirror</em>, <em>On Land</em>, <em>Thursday Afternoon</em>) and <strong>Robert Fripp</strong> (<em>Frippertronics</em>, <em>Evening Star</em>). There is no timeline and no step grid: sound emerges organically from a living <strong>2D gravity ecosystem</strong> where silent firefly particles drift across space, softly brushing virtual strings and passing through granular clouds — leaving generous pockets of true silence and distant fading reverb memories.
+</p>
+
+<div class="grid-4">
+  <div class="card">
+    <div class="card-title"><span class="dot dot-amber"></span>Drone Planet (P1–P3)</div>
+    <p class="small">Warm dual-oscillator + sub-oscillator gravity well with breathing filter tides. <strong>Manually playable</strong> (hold a key or tap <code>SEL</code>) with a time limit and slow ~7.5 s fade-out.</p>
+  </div>
+  <div class="card">
+    <div class="card-title"><span class="dot dot-cyan"></span>Particle (up to 6)</div>
+    <p class="small">Silent drifting light firefly following orbital gravity paths. Gently excites resonator strings and granular clouds while keeping empty space peacefully quiet.</p>
+  </div>
+  <div class="card">
+    <div class="card-title"><span class="dot dot-indigo"></span>Granular Nebula (N1–N2)</div>
+    <p class="small">Movable, scalable cloud field. When a particle drifts through it, linearly interpolated overlapping ambient pad grains bloom softly in stereo.</p>
+  </div>
+  <div class="card">
+    <div class="card-title"><span class="dot dot-rose"></span>Resonator Line (R1–R4)</div>
+    <p class="small">Movable &amp; tiltable virtual string/bar. Colliding particles make the line visibly vibrate and trigger soft-attack FM harp, celesta, or singing-bowl tones.</p>
+  </div>
+</div>
+
+<h3>Signal Flow &amp; Overload-Proof Architecture</h3>
+<div class="svg-wrap">
+  <svg width="100%" viewBox="0 0 740 132" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#0ea5e9"/>
+      </marker>
+    </defs>
+    <rect x="2" y="2" width="736" height="128" rx="8" fill="#0b1120" stroke="#1e293b"/>
+
+    <rect x="12" y="16" width="128" height="44" rx="6" fill="#172554" stroke="#38bdf8"/>
+    <text x="76" y="34" fill="#f8fafc" font-size="9.2" font-weight="700" text-anchor="middle">2D Physics (30 Hz)</text>
+    <text x="76" y="49" fill="#93c5fd" font-size="7.8" text-anchor="middle">Planets • Fireflies • Strings</text>
+
+    <rect x="12" y="72" width="128" height="44" rx="6" fill="#1e1b4b" stroke="#a78bfa"/>
+    <text x="76" y="90" fill="#f8fafc" font-size="9.2" font-weight="700" text-anchor="middle">27 Keys + MIDI</text>
+    <text x="76" y="105" fill="#c4b5fd" font-size="7.8" text-anchor="middle">Voice • Hold Key = Drone</text>
+
+    <line x1="140" y1="38" x2="168" y2="54" stroke="#0ea5e9" stroke-width="1.6" marker-end="url(#arr)"/>
+    <line x1="140" y1="94" x2="168" y2="76" stroke="#0ea5e9" stroke-width="1.6" marker-end="url(#arr)"/>
+
+    <rect x="172" y="18" width="144" height="94" rx="6" fill="#0f172a" stroke="#f59e0b"/>
+    <text x="244" y="36" fill="#fbbf24" font-size="9.2" font-weight="700" text-anchor="middle">32-Bit SRAM Synth</text>
+    <text x="244" y="51" fill="#e2e8f0" font-size="7.8" text-anchor="middle">• 3 Timed Drone Planets</text>
+    <text x="244" y="64" fill="#e2e8f0" font-size="7.8" text-anchor="middle">• 8 Soft-Attack FM Voices</text>
+    <text x="244" y="77" fill="#e2e8f0" font-size="7.8" text-anchor="middle">• 4 Linear Granular Grains</text>
+    <text x="244" y="92" fill="#38bdf8" font-size="7.6" text-anchor="middle">+ Quadrature Stereo Chorus</text>
+    <text x="244" y="104" fill="#94a3b8" font-size="7.2" text-anchor="middle">X = Stereo Pan • Y = Scale Pitch</text>
+
+    <line x1="316" y1="65" x2="344" y2="65" stroke="#0ea5e9" stroke-width="1.8" marker-end="url(#arr)"/>
+
+    <rect x="348" y="16" width="174" height="98" rx="6" fill="#2a121d" stroke="#f43f5e"/>
+    <text x="435" y="34" fill="#fda4af" font-size="9.2" font-weight="700" text-anchor="middle">Ping-Pong + Frippertronics</text>
+    <text x="435" y="49" fill="#e2e8f0" font-size="7.8" text-anchor="middle">16-bit Ping-Pong: 118–716 ms L↔R</text>
+    <text x="435" y="63" fill="#cbd5e1" font-size="7.8" text-anchor="middle">Dual Async Stereo Tape Reels:</text>
+    <text x="435" y="76" fill="#cbd5e1" font-size="7.8" text-anchor="middle">L: 2.97 s (5.94 s @ 0.5×)</text>
+    <text x="435" y="89" fill="#cbd5e1" font-size="7.8" text-anchor="middle">R: 4.64 s (9.28 s @ 0.5×)</text>
+    <text x="435" y="103" fill="#fbbf24" font-size="7.5" text-anchor="middle">REC / HOLD • 0.5× • REV • 1:1.56</text>
+
+    <line x1="522" y1="65" x2="548" y2="65" stroke="#0ea5e9" stroke-width="1.8" marker-end="url(#arr)"/>
+
+    <rect x="552" y="20" width="174" height="90" rx="6" fill="#0b2824" stroke="#10b981"/>
+    <text x="639" y="39" fill="#6ee7b7" font-size="9.2" font-weight="700" text-anchor="middle">Shimmer Reverb + Master</text>
+    <text x="639" y="54" fill="#e2e8f0" font-size="7.8" text-anchor="middle">• 4-Line Prime FDN Reverb</text>
+    <text x="639" y="67" fill="#e2e8f0" font-size="7.8" text-anchor="middle">• Warm Distant Hall Damping</text>
+    <text x="639" y="80" fill="#e2e8f0" font-size="7.8" text-anchor="middle">• +1 Oct Shimmer &amp; FREEZE</text>
+    <text x="639" y="93" fill="#94a3b8" font-size="7.5" text-anchor="middle">De-Click • Soft Limiter • USB Audio</text>
+  </svg>
+  <div class="caption">Pure 32-bit fixed-point DSP in internal SRAM — zero floating-point, zero divisions, and zero heap allocations in the audio IRQ.</div>
+</div>
+
+<div class="callout callout-green">
+  <strong>Why Left and Right Tape Loops Have Different Lengths (2.97 s vs. 4.64 s):</strong><br>
+  Inspired by Brian Eno's dual reel-to-reel setups, the left and right tape loops use an asynchronous <strong>1 : 1.56 ratio</strong>. Recorded notes drift continuously out of phase with each other, generating evolving harmonic textures for minutes without ever sounding like a mechanical loop — and dissolving cleanly into pure silence when left to fade.
+</div>
+
+<!-- ==================== PAGE 2 ==================== -->
+<div class="page-break"></div>
+<h2><span class="num">02</span> Hardware Control Map — M-VAVE FM-1 Faceplate</h2>
+<p>
+  Every knob and button maps 1-to-1 to the physical M-VAVE FM-1 layout. The left-side encoders are <strong>always active</strong> on every page, while the four right-side encoders (<span class="key">KNOB 1–4</span>) adapt per page with live color-coded labels at the bottom of the 240×240 color TFT screen.
+</p>
+
+<div class="svg-wrap">
+  <svg width="100%" viewBox="0 0 760 278" xmlns="http://www.w3.org/2000/svg">
+    <rect x="4" y="4" width="752" height="270" rx="14" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <text x="22" y="24" fill="#38bdf8" font-size="10" font-weight="800" letter-spacing="1.5">M-VAVE FM-1  •  AETHER-FM1 CONTROL SURFACE</text>
+    <text x="738" y="24" fill="#64748b" font-size="8.5" text-anchor="end">USB-C Audio/MIDI • BLE MIDI</text>
+
+    <!-- LEFT ENCODERS -->
+    <circle cx="64" cy="70" r="21" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="64" y1="70" x2="76" y2="56" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="64" y="42" fill="#e2e8f0" font-size="8" font-weight="700" text-anchor="middle">MASTER</text>
+    <text x="64" y="102" fill="#94a3b8" font-size="7.5" text-anchor="middle">Volume</text>
+
+    <circle cx="152" cy="70" r="21" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+    <circle cx="152" cy="70" r="5" fill="#38bdf8"/>
+    <text x="152" y="42" fill="#38bdf8" font-size="8" font-weight="700" text-anchor="middle">SELECT</text>
+    <text x="152" y="102" fill="#bae6fd" font-size="7.5" text-anchor="middle">Select P/N/R</text>
+
+    <circle cx="64" cy="146" r="21" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="64" cy="146" r="5" fill="#f59e0b"/>
+    <text x="64" y="118" fill="#fbbf24" font-size="8" font-weight="700" text-anchor="middle">PRESETS</text>
+    <text x="64" y="178" fill="#fde68a" font-size="7.5" text-anchor="middle">8 Eno Presets</text>
+
+    <circle cx="152" cy="146" r="21" fill="#1e293b" stroke="#10b981" stroke-width="2"/>
+    <circle cx="152" cy="146" r="5" fill="#10b981"/>
+    <text x="152" y="118" fill="#34d399" font-size="8" font-weight="700" text-anchor="middle">ALGORITHM</text>
+    <text x="152" y="178" fill="#a7f3d0" font-size="7.5" text-anchor="middle">6 Scales</text>
+
+    <rect x="26" y="196" width="72" height="24" rx="5" fill="#1f2937" stroke="#64748b"/>
+    <text x="62" y="211" fill="#f8fafc" font-size="8.5" font-weight="700" text-anchor="middle">OCT −</text>
+    <rect x="112" y="196" width="72" height="24" rx="5" fill="#1f2937" stroke="#64748b"/>
+    <text x="148" y="211" fill="#f8fafc" font-size="8.5" font-weight="700" text-anchor="middle">OCT ＋</text>
+
+    <!-- CENTER 240x240 LCD -->
+    <rect x="206" y="42" width="184" height="184" rx="6" fill="#030712" stroke="#475569" stroke-width="2"/>
+    <rect x="208" y="44" width="180" height="16" fill="#0f172a"/>
+    <text x="213" y="55" fill="#38bdf8" font-size="7.5" font-weight="700">HOME LYD I  D:08 REC RUN</text>
+    <rect x="352" y="49" width="30" height="5" fill="#1e293b"/>
+    <rect x="352" y="49" width="21" height="5" fill="#10b981"/>
+    <circle cx="298" cy="126" r="50" fill="none" stroke="#881337" stroke-dasharray="3 3"/>
+    <circle cx="298" cy="126" r="58" fill="none" stroke="#155e75" stroke-dasharray="3 3"/>
+    <circle cx="304" cy="108" r="24" fill="rgba(99,102,241,0.18)" stroke="#818cf8" stroke-dasharray="2 2"/>
+    <circle cx="268" cy="140" r="10" fill="#f59e0b" stroke="#ffffff" stroke-width="1.4"/>
+    <circle cx="332" cy="112" r="8" fill="#38bdf8"/>
+    <line x1="230" y1="92" x2="280" y2="74" stroke="#22d3ee" stroke-width="2"/>
+    <line x1="312" y1="176" x2="366" y2="146" stroke="#c084fc" stroke-width="2"/>
+    <circle cx="256" cy="116" r="3" fill="#fef08a"/>
+    <circle cx="322" cy="154" r="3" fill="#e0f2fe"/>
+    <rect x="208" y="198" width="180" height="26" fill="#172033"/>
+    <line x1="253" y1="198" x2="253" y2="224" stroke="#334155"/>
+    <line x1="298" y1="198" x2="298" y2="224" stroke="#334155"/>
+    <line x1="343" y1="198" x2="343" y2="224" stroke="#334155"/>
+    <text x="212" y="208" fill="#fbbf24" font-size="6.8" font-weight="700">K1 GRAV</text>
+    <text x="212" y="219" fill="#f8fafc" font-size="7">28%</text>
+    <text x="257" y="208" fill="#38bdf8" font-size="6.8" font-weight="700">K2 TIME</text>
+    <text x="257" y="219" fill="#f8fafc" font-size="7">25%</text>
+    <text x="302" y="208" fill="#34d399" font-size="6.8" font-weight="700">K3 CHRD</text>
+    <text x="302" y="219" fill="#f8fafc" font-size="7">I</text>
+    <text x="347" y="208" fill="#fb7185" font-size="6.8" font-weight="700">K4 FRIC</text>
+    <text x="347" y="219" fill="#f8fafc" font-size="7">5%</text>
+
+    <!-- RIGHT 4 KNOBS -->
+    <circle cx="448" cy="70" r="21" fill="#1e293b" stroke="#fbbf24" stroke-width="2"/>
+    <text x="448" y="42" fill="#fbbf24" font-size="8" font-weight="700" text-anchor="middle">KNOB 1</text>
+    <text x="448" y="73" fill="#fde68a" font-size="8" font-weight="700" text-anchor="middle">K1</text>
+
+    <circle cx="534" cy="70" r="21" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+    <text x="534" y="42" fill="#38bdf8" font-size="8" font-weight="700" text-anchor="middle">KNOB 2</text>
+    <text x="534" y="73" fill="#bae6fd" font-size="8" font-weight="700" text-anchor="middle">K2</text>
+
+    <circle cx="620" cy="70" r="21" fill="#1e293b" stroke="#34d399" stroke-width="2"/>
+    <text x="620" y="42" fill="#34d399" font-size="8" font-weight="700" text-anchor="middle">KNOB 3</text>
+    <text x="620" y="73" fill="#a7f3d0" font-size="8" font-weight="700" text-anchor="middle">K3</text>
+
+    <circle cx="706" cy="70" r="21" fill="#1e293b" stroke="#fb7185" stroke-width="2"/>
+    <text x="706" y="42" fill="#fb7185" font-size="8" font-weight="700" text-anchor="middle">KNOB 4</text>
+    <text x="706" y="73" fill="#fecdd3" font-size="8" font-weight="700" text-anchor="middle">K4</text>
+
+    <!-- TOP BUTTON ROW -->
+    <g font-size="7.6" font-weight="700" text-anchor="middle">
+      <rect x="414" y="114" width="48" height="36" rx="5" fill="#1e293b" stroke="#38bdf8"/>
+      <text x="438" y="129" fill="#f8fafc">FX</text>
+      <text x="438" y="142" fill="#7dd3fc" font-size="6.2">FX1 / FX2</text>
+
+      <rect x="468" y="114" width="48" height="36" rx="5" fill="#1e293b" stroke="#94a3b8"/>
+      <text x="492" y="129" fill="#f8fafc">SEL</text>
+      <text x="492" y="142" fill="#cbd5e1" font-size="6.1">Drone/Obj</text>
+
+      <rect x="522" y="114" width="48" height="36" rx="5" fill="#1e293b" stroke="#34d399"/>
+      <text x="546" y="129" fill="#f8fafc">ENV</text>
+      <text x="546" y="142" fill="#6ee7b7" font-size="6.2">Voice/Drn</text>
+
+      <rect x="576" y="114" width="48" height="36" rx="5" fill="#1e293b" stroke="#fbbf24"/>
+      <text x="600" y="129" fill="#f8fafc">LFO</text>
+      <text x="600" y="142" fill="#fde68a" font-size="6.2">Tape Reel</text>
+
+      <rect x="630" y="114" width="48" height="36" rx="5" fill="#1e293b" stroke="#a78bfa"/>
+      <text x="654" y="129" fill="#f8fafc">EDIT</text>
+      <text x="654" y="142" fill="#ddd6fe" font-size="6.2">Move Obj</text>
+
+      <rect x="684" y="114" width="48" height="36" rx="5" fill="#1e293b" stroke="#64748b"/>
+      <text x="708" y="129" fill="#f8fafc">GLO</text>
+      <text x="708" y="142" fill="#94a3b8" font-size="6.2">CPU/Sys</text>
+    </g>
+
+    <!-- BOTTOM BUTTON ROW -->
+    <g font-size="7.6" font-weight="700" text-anchor="middle">
+      <rect x="414" y="164" width="48" height="36" rx="5" fill="#172554" stroke="#38bdf8"/>
+      <text x="438" y="179" fill="#ffffff">HOME</text>
+      <text x="438" y="192" fill="#7dd3fc" font-size="6.2">2D Space</text>
+
+      <rect x="468" y="164" width="48" height="36" rx="5" fill="#1e293b" stroke="#f59e0b"/>
+      <text x="492" y="179" fill="#f8fafc">SAVE</text>
+      <text x="492" y="192" fill="#fde68a" font-size="6.2">Wipe/Flsh</text>
+
+      <rect x="522" y="164" width="48" height="36" rx="5" fill="#1e293b" stroke="#fbbf24"/>
+      <text x="546" y="179" fill="#f8fafc">ARP</text>
+      <text x="546" y="192" fill="#fde68a" font-size="6.1">Pulse/Zen</text>
+
+      <rect x="576" y="164" width="48" height="36" rx="5" fill="#1e293b" stroke="#22d3ee"/>
+      <text x="600" y="179" fill="#f8fafc">SEQ</text>
+      <text x="600" y="192" fill="#a5f3fc" font-size="6.2">Freeze</text>
+
+      <rect x="630" y="164" width="48" height="36" rx="5" fill="#064e3b" stroke="#10b981"/>
+      <text x="654" y="179" fill="#ecfdf5">PLAY</text>
+      <text x="654" y="192" fill="#6ee7b7" font-size="6.2">Stillness</text>
+
+      <rect x="684" y="164" width="48" height="36" rx="5" fill="#4c0519" stroke="#f43f5e"/>
+      <text x="708" y="179" fill="#fff1f2">REC</text>
+      <text x="708" y="192" fill="#fda4af" font-size="6.2">Tape Rec</text>
+    </g>
+
+    <rect x="26" y="236" width="706" height="26" rx="4" fill="#e2e8f0" stroke="#475569"/>
+    <text x="379" y="253" fill="#0f172a" font-size="8.4" font-weight="700" text-anchor="middle">27-KEY KEYBOARD (F3 – G5)  •  Short tap: soft Eno/Fripp note + firefly  •  Hold ≥ 0.25 s: manual timed Drone on that note</text>
+  </svg>
+  <div class="caption">M-VAVE FM-1 physical faceplate layout in AETHER-FM1.</div>
+</div>
+
+<h3>Left-Side Controls (Always Active on Every Page)</h3>
+<table>
+  <thead>
+    <tr><th style="width:18%">Control</th><th style="width:24%">Function</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><span class="key">MASTER</span></td><td>Master Volume</td><td>Analog potentiometer with ±6 ADC hysteresis and per-sample smoothing (zero zipper noise).</td></tr>
+    <tr><td><span class="key key-cyan">SELECT</span></td><td>Select Object</td><td>Cycles through all active objects: <span class="key">P1–P3</span> (Planets), <span class="key">N1–N2</span> (Nebulas), <span class="key">R1–R4</span> (Resonators). Highlighted in white on screen.</td></tr>
+    <tr><td><span class="key key-amber">PRESETS</span></td><td>Load Preset</td><td>Instantly loads any of the <strong>8 Brian Eno / Fripp ambient worlds</strong> with click-free fade-in.</td></tr>
+    <tr><td><span class="key key-green">ALGORITHM</span></td><td>Harmonic Scale</td><td>Live-switches between the 6 scales (<span class="key">LYD</span>, <span class="key">DOR</span>, <span class="key">PEN</span>, <span class="key">HIR</span>, <span class="key">JST</span>, <span class="key">MIC</span>).</td></tr>
+    <tr><td><span class="key">OCT −</span> / <span class="key">OCT ＋</span></td><td>Octave Shift</td><td>Shifts the 27-key keyboard from <span class="key">-2</span> to <span class="key">+2</span> octaves (LED lights when shifted).</td></tr>
+  </tbody>
+</table>
+
+<h3>Right-Side 12 Panel Buttons &amp; LED Indicators</h3>
+<table>
+  <thead>
+    <tr><th style="width:16%">Button</th><th style="width:29%">Short Press</th><th style="width:29%">Hold / Combination</th><th>LED Status</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><span class="key key-dark">HOME</span></td><td>Open 2D Space Page</td><td><span class="key">HOME</span>+<span class="key">SAVE</span> = Save Flash · <span class="key">HOME</span>+<span class="key">ARP</span> = Zen Random</td><td>On on HOME</td></tr>
+    <tr><td><span class="key key-dark">FX</span></td><td><strong>FX1</strong> (Shimmer/Tape) → <strong>FX2</strong> (Chorus/Ping-Pong)</td><td>3rd press returns to HOME</td><td>On on FX1 &amp; FX2</td></tr>
+    <tr><td><span class="key key-dark">LFO</span></td><td>Open Frippertronics Tape Reels</td><td>2nd press returns to HOME</td><td>On on LFO or 0.5× / REV</td></tr>
+    <tr><td><span class="key key-dark">ENV</span></td><td>Open Voice &amp; Timed Drone Settings</td><td>2nd press returns to HOME</td><td>On on ENV</td></tr>
+    <tr><td><span class="key key-dark">EDIT</span></td><td>Live 2D Object Editor</td><td><span class="key">EDIT</span> + <span class="key">SEL</span> = Mute/Unmute object</td><td>On on EDIT</td></tr>
+    <tr><td><span class="key key-dark">GLO</span></td><td>CPU / SRAM / Overload Guard</td><td>2nd press returns to HOME</td><td>On on GLO</td></tr>
+    <tr><td><span class="key">SEL</span></td><td><strong>Manual Timed Drone Swell</strong> (HOME/FX/LFO/ENV)</td><td>On <span class="key">EDIT</span>: next object · <span class="key">EDIT</span>+<span class="key">SEL</span>: Mute</td><td>On while Drone holds</td></tr>
+    <tr><td><span class="key key-green">PLAY</span></td><td>Run / <strong>STILLNESS</strong></td><td>Pause fades drones &amp; motion into distant reverb memory; keys stay playable!</td><td>On while physics runs</td></tr>
+    <tr><td><span class="key key-rose">REC</span></td><td>Frippertronics Overdub / Hold</td><td>Off = <strong>LOOP HOLD</strong> (endless playback, no overdub)</td><td>On during Overdub</td></tr>
+    <tr><td><span class="key key-amber">ARP</span></td><td><strong>Kinetic Pulse</strong> (gentle push)</td><td><strong>Hold 0.5 s</strong> or <span class="key">HOME</span>+<span class="key">ARP</span> = <strong>Zen Random!</strong></td><td>Blinks on Pulse / Zen</td></tr>
+    <tr><td><span class="key key-cyan">SEQ</span></td><td><strong>Shimmer FREEZE</strong> on/off</td><td>Freezes reverb tail into an infinite ambient pad</td><td>On while Frozen</td></tr>
+    <tr><td><span class="key">SAVE</span></td><td><strong>Tape Wipe</strong> (progressive clear)</td><td><span class="key">HOME</span> + <span class="key">SAVE</span> = Persist full state to Flash</td><td>Flashes after Flash Save</td></tr>
+  </tbody>
+</table>
+
+<!-- ==================== PAGE 3 ==================== -->
+<div class="page-break"></div>
+<h2><span class="num">03</span> The 7 Screen Pages &amp; Live KNOB 1–4 Reference</h2>
+<p>
+  Four color-coded tiles at the bottom of the 240×240 screen always display the live names, values, and bar meters of <span class="key key-amber">KNOB 1</span>–<span class="key key-rose">KNOB 4</span>. The Top HUD shows active page, scale, chord degree, live drone countdown (<span class="key">D:08</span>) or selected object, tape/freeze flags (<span class="key">REC/HLD</span>, <span class="key">.5</span>, <span class="key">RV</span>, <span class="key">FZ</span>, <span class="key">RUN/PAU</span>), and output peak meter.
+</p>
+
+<table>
+  <thead>
+    <tr><th style="width:14%">Page</th><th style="width:21%">KNOB 1 (Amber)</th><th style="width:22%">KNOB 2 (Cyan)</th><th style="width:21%">KNOB 3 (Green)</th><th style="width:22%">KNOB 4 (Rose)</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>HOME</strong><br><span class="small">2D Space</span></td>
+      <td><strong>GRAV</strong> (0–100%)<br><span class="small">World gravity around all planets.</span></td>
+      <td><strong>TIME</strong> (8–100%)<br><span class="small">Physics simulation speed.</span></td>
+      <td><strong>CHRD</strong> (I–VI)<br><span class="small">Live harmonic chord transpose.</span></td>
+      <td><strong>FRIC</strong> (0–100%)<br><span class="small">Air drag / particle damping.</span></td>
+    </tr>
+    <tr>
+      <td><strong>FX1</strong><br><span class="small">Shimmer &amp; Tape</span></td>
+      <td><strong>SHIM</strong> (0–100%)<br><span class="small">Master Shimmer Reverb mix.</span></td>
+      <td><strong>SDEC</strong> (12–97%)<br><span class="small">4-line FDN reverb decay tail.</span></td>
+      <td><strong>TMIX</strong> (0–100%)<br><span class="small">Frippertronics tape level.</span></td>
+      <td><strong>TDEC</strong> (16–95%)<br><span class="small">Tape feedback (sound-on-sound).</span></td>
+    </tr>
+    <tr>
+      <td><strong>FX2</strong><br><span class="small">Chorus &amp; Ping-Pong</span></td>
+      <td><strong>CHOR</strong> (0–100%)<br><span class="small">Quadrature Stereo Chorus width.</span></td>
+      <td><strong>PMIX</strong> (0–100%)<br><span class="small">Warm 16-bit Ping-Pong Delay mix.</span></td>
+      <td><strong>PTIM</strong> (118–716 ms)<br><span class="small">Delay time per side (L → R → L).</span></td>
+      <td><strong>PFDB</strong> (0–85%)<br><span class="small">Smooth analog ping-pong feedback.</span></td>
+    </tr>
+    <tr>
+      <td><strong>LFO</strong><br><span class="small">Tape Reels</span></td>
+      <td><strong>LOOP</strong> (25–100%)<br><span class="small">Asynchronous loop length scale.</span></td>
+      <td><strong>HALF</strong> (1.0× / 0.5×)<br><span class="small">Right = half speed (−1 oct, 2× length).</span></td>
+      <td><strong>REV</strong> (OFF / ON)<br><span class="small">Right = reverse tape playback.</span></td>
+      <td><strong>FRZ</strong> (OFF / HOLD)<br><span class="small">Right = infinite Shimmer Freeze.</span></td>
+    </tr>
+    <tr>
+      <td><strong>ENV</strong><br><span class="small">Voice &amp; Drones</span></td>
+      <td><strong>VOIC</strong> (4 voices)<br><span class="small">FELT / FRIP / HARP / CHOR.</span></td>
+      <td><strong>DRON</strong> (0–100%)<br><span class="small">Combined Drone Planet level.</span></td>
+      <td><strong>DTIM</strong> (4–24 s)<br><span class="small">Max drone hold before ~7.5 s fade-out.</span></td>
+      <td><strong>CUTF</strong> (0–100%)<br><span class="small">Combined Drone lowpass warmth.</span></td>
+    </tr>
+    <tr>
+      <td><strong>GLO</strong><br><span class="small">System / CPU</span></td>
+      <td><strong>SCAL</strong> (6 scales)<br><span class="small">Harmonic Quantizer scale.</span></td>
+      <td><strong>PRST</strong> (8 + ZEN)<br><span class="small">Load preset (shows ZEN RND).</span></td>
+      <td><strong>SHAM</strong> (0–100%)<br><span class="small">+1 octave shimmer sheen amount.</span></td>
+      <td><strong>ECOS</strong> (0–100%)<br><span class="small">Ecosystem bleed into tape loops.</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Live 2D Object Editing (<span class="key key-dark">EDIT</span>)</h3>
+<p>
+  Press <span class="key key-dark">EDIT</span> to remain on the <strong>live 2D physics canvas</strong> while moving and sculpting objects. Choose any object with <span class="key key-cyan">SELECT</span> or <span class="key">SEL</span> (<span class="key">P1–P3</span>, <span class="key">N1–N2</span>, <span class="key">R1–R4</span>). Hold <span class="key">EDIT</span> + tap <span class="key">SEL</span> to mute/unmute the selected object.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:18%">Selected Object</th><th style="width:20%">KNOB 1</th><th style="width:20%">KNOB 2</th><th style="width:21%">KNOB 3</th><th style="width:21%">KNOB 4</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Planet (P1–P3)</strong></td><td><strong>POSX</strong> (Stereo Pan)</td><td><strong>POSY</strong> (Scale Pitch)</td><td><strong>MASS</strong> (Gravity Pull)</td><td><strong>CUTF</strong> (Filter Cutoff)</td></tr>
+    <tr><td><strong>Nebula (N1–N2)</strong></td><td><strong>POSX</strong> (Stereo Pan)</td><td><strong>POSY</strong> (Grain Pitch)</td><td><strong>SIZE</strong> (18–64 px Radius)</td><td><strong>DENS</strong> (1–16 Grain Rate)</td></tr>
+    <tr><td><strong>Resonator (R1–R4)</strong></td><td><strong>POSX</strong> (Shift X)</td><td><strong>POSY</strong> (Shift Pitch Y)</td><td><strong>TILT</strong> (Rotate Angle)</td><td><strong>HARM</strong> (16 Harp → 44 Bell)</td></tr>
+  </tbody>
+</table>
+
+<!-- ==================== PAGE 4 ==================== -->
+<div class="page-break"></div>
+<h2><span class="num">04</span> The 8 Brian Eno Presets, Zen Random, Scales &amp; Voices</h2>
+
+<table>
+  <thead>
+    <tr><th style="width:20%">Preset (LCD)</th><th style="width:18%">Scale &amp; Voice</th><th style="width:20%">Tape &amp; Shimmer</th><th>Sonic Character &amp; Inspiration</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>1. Evening Star</strong><br><span class="small"><code>1/8 EVENING</code></span></td><td>C Lydian<br><span class="small">Eno Felt</span></td><td>1.0× Fwd • 88%<br><span class="small">Warm Shimmer</span></td><td><em>Fripp &amp; Eno (1975)</em> — Warm dual planets (5th/octave), choir nebula, harp &amp; bell strings, smooth Frippertronics.</td></tr>
+    <tr><td><strong>2. Music for Airports</strong><br><span class="small"><code>2/8 AIRPORTS</code></span></td><td>C Lydian<br><span class="small">Eno Felt</span></td><td><strong>0.5× (9.3 s!)</strong> • 91%<br><span class="small">Airy Shimmer</span></td><td><em>Ambient 1 (1978)</em> — Sparse 1/1 &amp; 2/1 stillness: dual choir nebulas (root + 5th), slow harp strings, half-speed tape clouds.</td></tr>
+    <tr><td><strong>3. Discreet Music</strong><br><span class="small"><code>3/8 DISCREET</code></span></td><td>D Dorian<br><span class="small">Warm Choir</span></td><td><strong>High Eco-Send</strong> • 92%<br><span class="small">Soft Analog Hall</span></td><td><em>Discreet Music (1975)</em> — Self-generating tape system: soft analog nebula &amp; gentle strings continuously feed the stereo reels.</td></tr>
+    <tr><td><strong>4. Apollo: Ascent</strong><br><span class="small"><code>4/8 APOLLO</code></span></td><td>C Lydian<br><span class="small">Fripp Sustain</span></td><td>1.0× • <strong>Max Shimmer</strong><br><span class="small">Lanois/Eno Halo</span></td><td><em>Apollo (1983 — An Ending)</em> — Expansive orbital shimmer with silky ebow sustain, dual nebulas, and crystalline lines.</td></tr>
+    <tr><td><strong>5. Plateaux of Mirror</strong><br><span class="small"><code>5/8 PLATEAUX</code></span></td><td>D Dorian<br><span class="small">Eno Felt</span></td><td>1.0× • 84%<br><span class="small">Mirror Shimmer</span></td><td><em>Ambient 2 w/ Harold Budd (1980)</em> — Silver, poetic glass nebula and three glistening harp/chime strings.</td></tr>
+    <tr><td><strong>6. On Land</strong><br><span class="small"><code>6/8 ON LAND</code></span></td><td>A Min Pent<br><span class="small">Warm Choir</span></td><td><strong>0.5× + Reverse</strong><br><span class="small">Dark Marsh Hall</span></td><td><em>Ambient 4: On Land (1982)</em> — Deep, serene nocturnal landscape with sub-octave nebulas and shadowy reverse tape.</td></tr>
+    <tr><td><strong>7. Hirajoshi Shrine</strong><br><span class="small"><code>7/8 HIRAJOSHI</code></span></td><td>F# Hirajoshi<br><span class="small">Glass Harp</span></td><td>1.0× • 88%<br><span class="small">Temple Chimes</span></td><td><em>Kankyō Ongaku / Japanese Ambient</em> — Peaceful shrine bell cage surrounding a central gravity well.</td></tr>
+    <tr><td><strong>8. Thursday / Drift</strong><br><span class="small"><code>8/8 THURSDAY</code></span></td><td>Just Intonation<br><span class="small">Fripp Sustain</span></td><td><strong>Reverse Tape</strong> • 91%<br><span class="small">Pure Ratios</span></td><td><em>Thursday Afternoon (1985)</em> — Beat-free just intonation harmonies, overlapping nebulas, and reverse echoes.</td></tr>
+  </tbody>
+</table>
+
+<div class="callout callout-green">
+  <strong>Zen Meditative Randomizer (Hold <span class="key key-amber">ARP</span> 0.5 s or press <span class="key">HOME</span> + <span class="key">ARP</span>):</strong><br>
+  Generates an endless variety of guaranteed peaceful, non-harsh ambient worlds: strictly selects from the 5 serene scales (<code>LYD/DOR/PEN/HIR/JST</code>), consonant intervals (root/5th/octave), warm lowpass cutoffs, gentle FM, slow floating fireflies, slow-swelling pads (3 s attack / 10.5 s tail), Stereo Chorus, and Ping-Pong Delay. Love a generated world? Press <span class="key">HOME</span> + <span class="key">SAVE</span> to store its exact seed permanently in Flash!
+</div>
+
+<div class="grid-2">
+  <div>
+    <h3>6 Harmonic Scales (<span class="key key-green">ALGORITHM</span>)</h3>
+    <table>
+      <thead><tr><th>Code</th><th>Scale</th><th>Character</th></tr></thead>
+      <tbody>
+        <tr><td><span class="key">LYD</span></td><td><strong>C Lydian</strong></td><td>Dreamy, bright, classic Eno (#4).</td></tr>
+        <tr><td><span class="key">DOR</span></td><td><strong>D Dorian</strong></td><td>Warm, bittersweet, cinematic.</td></tr>
+        <tr><td><span class="key">PEN</span></td><td><strong>A Min Pentatonic</strong></td><td>Effortlessly consonant for dense loops.</td></tr>
+        <tr><td><span class="key">HIR</span></td><td><strong>F# Hirajoshi</strong></td><td>Japanese, crystalline, meditative.</td></tr>
+        <tr><td><span class="key">JST</span></td><td><strong>Just Intonation</strong></td><td>Pure natural harmonic ratios.</td></tr>
+        <tr><td><span class="key">MIC</span></td><td><strong>Continuous</strong></td><td>Fretless microtonal glides.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <h3>4 Soft-Attack Voices (<span class="key">ENV</span> → <span class="key">K1</span>)</h3>
+    <table>
+      <thead><tr><th>Code</th><th>Voice</th><th>Character</th></tr></thead>
+      <tbody>
+        <tr><td><span class="key">FELT</span></td><td><strong>Eno Felt Piano</strong></td><td>Cushioned 55 ms felt attack, warm pure sine harmonics.</td></tr>
+        <tr><td><span class="key">FRIP</span></td><td><strong>Fripp Sustain</strong></td><td>0.72 s silky ebow swell with subtle ±3 cent breathing drift.</td></tr>
+        <tr><td><span class="key">HARP</span></td><td><strong>Glass Harp</strong></td><td>150 ms bowed wine-glass bloom, zero harsh pluck.</td></tr>
+        <tr><td><span class="key">CHOR</span></td><td><strong>Warm Choir</strong></td><td>1.8 s velvet pad swell + ~9.5 s ethereal fifth tail.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ==================== PAGE 5 ==================== -->
+<div class="page-break"></div>
+<h2><span class="num">05</span> Performance Recipes, Stillness, MIDI &amp; Troubleshooting</h2>
+
+<div class="recipe">
+  <div class="recipe-head">
+    <span class="recipe-title">1. Stillness &amp; Distant Reverb Memory (Pure Eno Minimalism)</span>
+    <span class="recipe-tag">STILLNESS</span>
+  </div>
+  <ol>
+    <li>Press <span class="key key-green">PLAY</span> to enter <strong>STILLNESS</strong> (<span class="key">PAU</span>): fireflies freeze, drones slowly fade out over ~7.5 s, and the room falls completely silent except for a distant fading Shimmer Reverb memory.</li>
+    <li>From pure silence, softly play a single note on the keyboard (or hold a key ≥ 0.25 s for a timed manual drone) and listen as Chorus, Ping-Pong Delay, and Shimmer carry it far into the distance and back into silence.</li>
+  </ol>
+</div>
+
+<div class="recipe">
+  <div class="recipe-head">
+    <span class="recipe-title">2. Classic Frippertronics Sound-on-Sound &amp; Half-Speed Reverse Cloud</span>
+    <span class="recipe-tag">TAPE LOOPS</span>
+  </div>
+  <ol>
+    <li>Ensure <span class="key key-rose">REC</span> LED is <strong>on</strong>. Play 3–5 slow notes on the keyboard and let them return across the 1 : 1.56 stereo reels.</li>
+    <li>Tap <span class="key key-rose">REC</span> to switch to <strong>LOOP HOLD</strong> (<span class="key">HLD</span>) and solo freely on top without overdubbing.</li>
+    <li>Open <span class="key">LFO</span> and turn <span class="key">K2 HALF</span> right (<strong>0.5×</strong> = 9.28 s, −1 octave) and <span class="key">K3 REV</span> right (<strong>ON</strong>) for a massive reversed ambient cloud.</li>
+  </ol>
+</div>
+
+<div class="recipe">
+  <div class="recipe-head">
+    <span class="recipe-title">3. Wide Stereo Dimension (Chorus + Ping-Pong + Shimmer Freeze)</span>
+    <span class="recipe-tag">FX2</span>
+  </div>
+  <ol>
+    <li>Press <span class="key key-dark">FX</span> twice to open <strong>FX2</strong>. Set <span class="key">K1 CHOR</span> ~55%, <span class="key">K2 PMIX</span> ~50%, <span class="key">K3 PTIM</span> around 480 ms, and <span class="key">K4 PFDB</span> ~55%.</li>
+    <li>Play a slow open fifth on the keyboard and press <span class="key key-cyan">SEQ</span> (<strong>Shimmer FREEZE</strong>) to lock an endless velvety halo underneath bouncing stereo echoes.</li>
+  </ol>
+</div>
+
+<div class="grid-2" style="margin-top:8px;">
+  <div class="card">
+    <div class="card-title"><span class="dot dot-green"></span>Flash Persistence (<span class="key">HOME</span> + <span class="key">SAVE</span>)</div>
+    <p class="small">
+      Hold <span class="key">HOME</span> and press <span class="key">SAVE</span> (<span class="key">FLASH SAVED!</span>) to store your active preset <em>or</em> exact Zen Random seed, scale, chord, voice, drone duration, physics, Chorus, Ping-Pong Delay, Shimmer &amp; Frippertronics settings permanently across power cycles.
+    </p>
+    <p class="small"><em>Short tap on <span class="key">SAVE</span></em> smoothly wipes only the tape reels without touching Flash.</p>
+  </div>
+  <div class="card">
+    <div class="card-title"><span class="dot dot-cyan"></span>USB-MIDI, BLE-MIDI &amp; USB-Audio</div>
+    <table style="margin:4px 0; font-size:7.8pt;">
+      <thead><tr><th>MIDI Message</th><th>AETHER-FM1 Action</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Note On</strong> (vel &gt; 0)</td><td>Play active soft Voice + launch firefly</td></tr>
+        <tr><td><strong>CC 1</strong> (Modwheel)</td><td>Shimmer Reverb Mix (0–100%)</td></tr>
+        <tr><td><strong>CC 64</strong> (Sustain)</td><td>≥ 64 = Shimmer FREEZE on, &lt; 64 = off</td></tr>
+        <tr><td><strong>MMC Play / Stop</strong></td><td>Toggle Space Run / Stillness</td></tr>
+        <tr><td><strong>MMC Record</strong></td><td>Enable Frippertronics Tape Overdub</td></tr>
+      </tbody>
+    </table>
+    <p class="small">Connect via USB-C to record noise-free 24-bit stereo audio directly into your DAW.</p>
+  </div>
+</div>
+
+<h3>Flashing, Recovery &amp; Quick Diagnostics (<span class="key">GLO</span>)</h3>
+<div class="callout">
+  <strong>Browser Flashing (Chrome / Edge via USB-C):</strong> Connect your FM-1 via USB-C (close DAWs/MIDI apps), open the <a href="flash.html">AETHER-FM1 Web Flasher</a>, go to <strong>Device Update</strong> → <strong>Connect Device</strong> → check the backup confirmation box → click <strong>Start Update</strong>. To return to original M-VAVE factory firmware at any time, expand <em>Recovery &amp; Force Update</em> and click <strong>Restore Stock V15</strong>.
+</div>
+<p class="small">
+  Press <span class="key">GLO</span> on the FM-1 at any time to verify <strong>OVERRUNS = 0</strong>, live CPU load (~16–24%), active voices/grains, static SRAM footprint, and battery ADC. Built on the open-source <a href="https://github.com/m-vave/fm1_open">M-VAVE <code>fm1_open</code></a> SDK (GPL-3.0 with FM1 SDK linking exception).
+</p>
+
+</div>
+</body>
+</html>

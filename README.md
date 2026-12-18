@@ -2,6 +2,8 @@
 
 **Tactile 2D Acoustic Physics & Frippertronics Ambient Synthesizer Firmware for the M-VAVE FM-1**
 
+> **[Read the English Web Manual](https://flierelier.github.io/aether-fm1/)** · **[Flash Directly in Chrome (HTTPS Web MIDI)](https://flierelier.github.io/aether-fm1/flash.html)** · **[Download English PDF Manual](https://flierelier.github.io/aether-fm1/AETHER-FM1-Manual-EN.pdf)** · **[GitHub Releases](https://github.com/Flierelier/aether-fm1/releases)**
+
 ![AETHER-FM1](card.png)
 
 AETHER-FM1 transforms the M-VAVE FM-1 pocket hardware synth into a dedicated, overload-proof standalone ambient instrument inspired by **Brian Eno** (*Music for Airports*, *Discreet Music*, *Apollo*, *The Plateaux of Mirror*, *Ambient 4: On Land*, *Thursday Afternoon*) and **Robert Fripp** (*Frippertronics*, *Evening Star*).
@@ -54,10 +56,12 @@ Instead of a linear step sequencer, sound emerges from a living **2D gravity & a
 
 ## Installation & Flashing
 
-Download the latest release from [GitHub Releases](https://github.com/Flierelier/aether-fm1/releases):
-- **Browser Flasher (Mac / Windows / Linux):** Download `FM1-Official-Open-Source.html`, serve locally (or via HTTPS) in Google Chrome/Edge, connect your M-VAVE FM-1 over USB-C, open **Device Update**, and click **Start Update**. Official stock M-VAVE V15 recovery firmware is included in the same tool.
-- **Standalone Firmware File:** `FM1_OFFICIAL_OPEN.fwsc` (for M-UPGRADE or Web MIDI flashers).
-- **Manual:** Dutch illustrated PDF manual (`AETHER-FM1-Handleiding.pdf`) included in Releases.
+- **One-Click Browser Flasher (Mac / Windows / Linux):** Open the live HTTPS Web MIDI flasher at [https://flierelier.github.io/aether-fm1/flash.html](https://flierelier.github.io/aether-fm1/flash.html) in Google Chrome or Edge, connect your M-VAVE FM-1 via USB-C, open **Device Update**, and click **Start Update**. Official stock M-VAVE V15 recovery firmware is included in the same tool.
+- **Standalone Firmware File:** Download `FM1_OFFICIAL_OPEN.fwsc` from [GitHub Releases](https://github.com/Flierelier/aether-fm1/releases) (for M-UPGRADE or offline Web MIDI flashing).
+- **Manuals:**
+  - **English Web Manual (Live Website):** [https://flierelier.github.io/aether-fm1/](https://flierelier.github.io/aether-fm1/)
+  - **English Illustrated PDF Manual:** [AETHER-FM1-Manual-EN.pdf](https://flierelier.github.io/aether-fm1/AETHER-FM1-Manual-EN.pdf) (also attached to Releases)
+  - **Dutch Illustrated PDF Manual:** `AETHER-FM1-Handleiding.pdf` (attached to Releases)
 
 ---
 
