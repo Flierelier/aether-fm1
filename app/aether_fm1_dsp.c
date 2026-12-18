@@ -1081,7 +1081,7 @@ static void trigger_resonator_voice(const aether_resonator_t *r, uint8_t hit_x, 
     v.voice_kind = 0;
     v.inc_c = aether_quantize_y_to_inc(hit_y, g_aether.scale, r->octave_offset, g_aether.transpose_semi);
     v.inc_m = (uint32_t)(((uint64_t)v.inc_c * r->harmonicity_q4) >> 4);
-    v.attack_step = (int32_t)(8388607 / 350); /* ~8ms crisp harp/bell attack */
+    v.attack_step = (int32_t)(8388607 / 2200); /* ~50ms cushioned soft harp/bell bloom (no harsh pluck!) */
     /* Decay multiplier per 16 samples -> release_sec_q4 (0.5..10s) */
     uint32_t rel_blocks = (uint32_t)r->release_sec_q4 * 170U;
     if (rel_blocks < 200U) rel_blocks = 200U;
@@ -1089,15 +1089,16 @@ static void trigger_resonator_voice(const aether_resonator_t *r, uint8_t hit_x, 
     if (dec < 32000U) dec = 32000U;
     if (dec > 32764U) dec = 32764U;
     v.decay_mul = (uint16_t)dec;
-    v.mod_env_q15 = ((int32_t)r->mod_index * (int32_t)(64 + ((vel * 191) >> 8))) >> 2;
-    v.mod_decay_mul = 32680;
-    v.lp_alpha = (uint16_t)(8000 + ((uint32_t)vel * 18000U) / 255U);
+    v.mod_env_q15 = ((int32_t)r->mod_index * (int32_t)(64 + ((vel * 160) >> 8))) >> 3;
+    if (v.mod_env_q15 > 2600) v.mod_env_q15 = 2600;
+    v.mod_decay_mul = 32660;
+    v.lp_alpha = (uint16_t)(3600U + ((uint32_t)vel * 5200U) / 255U); /* silky warm highs */
     pan_gains_from_x(hit_x, &v.pan_l, &v.pan_r);
-    /* Scale pan by level & velocity */
-    int32_t scale = ((int32_t)r->level * (int32_t)(70 + ((vel * 185) >> 8))) >> 9;
+    /* Balanced ambient level so collisions never poke out harshly */
+    int32_t scale = ((int32_t)r->level * (int32_t)(64 + ((vel * 160) >> 8))) >> 10;
     v.pan_l = (int16_t)((v.pan_l * scale) >> 7);
     v.pan_r = (int16_t)((v.pan_r * scale) >> 7);
-    v.shimmer_send = 210;
+    v.shimmer_send = 225;
     v.tape_send = g_aether.frip_eco_send;
     queue_fm_voice(&v);
 }
@@ -1119,49 +1120,50 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     if (pv == AETHER_VOICE_FRIPP_SUSTAIN) {
         v.voice_kind = 2;
         v.is_vibrato = 1;
-        v.inc_m = 467200U; /* ~4.8 Hz expressive vibrato */
+        v.inc_m = 440000U; /* ~4.5 Hz gentle expressive vibrato */
         v.inc_o = v.inc_c + (v.inc_c >> 8);
-        v.attack_step = 8388607 / 14000; /* ~0.32s singing bow attack */
-        v.decay_mul = 32756;             /* ~6s infinite sustain feel */
-        v.mod_env_q15 = 180;
+        v.attack_step = 8388607 / 26000; /* ~0.59 s silky ebow swell */
+        v.decay_mul = 32760;             /* ~8 s singing sustain */
+        v.mod_env_q15 = 110;
         v.mod_decay_mul = 32767;
-        v.lp_alpha = 6800;
+        v.lp_alpha = 5200;
     } else if (pv == AETHER_VOICE_WARM_CHOIR) {
         v.voice_kind = 4;
         v.inc_m = v.inc_c * 2U;
         v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1) + (v.inc_c >> 9); /* warm detuned fifth */
         v.attack_step = 8388607 / 80000; /* ~1.8 s lush ambient pad swell */
-        v.decay_mul = 32763;             /* ~9 s long ethereal tail */
-        v.mod_env_q15 = 520;
-        v.mod_decay_mul = 32735;
-        v.lp_alpha = 4600;
+        v.decay_mul = 32763;             /* ~9.5 s long ethereal tail */
+        v.mod_env_q15 = 380;
+        v.mod_decay_mul = 32740;
+        v.lp_alpha = 4200;
     } else if (pv == AETHER_VOICE_GLASS_HARP) {
         v.voice_kind = 3;
-        v.inc_m = (uint32_t)(((uint64_t)v.inc_c * 44U) >> 4); /* 2.75 bell/glass */
+        v.inc_m = (uint32_t)(((uint64_t)v.inc_c * 44U) >> 4); /* 2.75 soft bowed glass */
         v.inc_o = v.inc_c * 2U;
-        v.attack_step = 8388607 / 280;
-        v.decay_mul = 32746;
-        v.mod_env_q15 = 6400;
-        v.mod_decay_mul = 32660;
-        v.lp_alpha = 18000;
+        v.attack_step = 8388607 / 6600;  /* ~150 ms bowed glass bloom (zero harsh pluck!) */
+        v.decay_mul = 32756;
+        v.mod_env_q15 = 1400;
+        v.mod_decay_mul = 32690;
+        v.lp_alpha = 7600;
     } else {
-        /* ENO FELT PIANO */
+        /* ENO FELT PIANO — ultra-soft damped felt cushion, zero hard transient */
         v.voice_kind = 1;
         v.inc_m = v.inc_c * 2U;
         v.inc_o = v.inc_c * 2U;
-        v.attack_step = 8388607 / 550;   /* soft felt hammer */
-        v.decay_mul = 32748;
-        v.mod_env_q15 = 2400;
-        v.mod_decay_mul = 32580;
-        v.lp_alpha = 7400;
+        v.attack_step = 8388607 / 2400;  /* ~55 ms soft felt cushion attack */
+        v.decay_mul = 32754;
+        v.mod_env_q15 = 720;
+        v.mod_decay_mul = 32620;
+        v.lp_alpha = 4400;
     }
 
-    int32_t vel_scale = 48 + ((int32_t)velocity * 80) / 127;
+    /* Gentle ambient keyboard level so played notes blend smoothly into drones & shimmer */
+    int32_t vel_scale = 26 + ((int32_t)velocity * 38) / 127;
     pan_gains_from_x(norm_x, &v.pan_l, &v.pan_r);
     v.pan_l = (int16_t)((v.pan_l * vel_scale) >> 7);
     v.pan_r = (int16_t)((v.pan_r * vel_scale) >> 7);
-    v.shimmer_send = 225;
-    v.tape_send = 245;
+    v.shimmer_send = 235;
+    v.tape_send = 220;
     queue_fm_voice(&v);
 
     /* Optional Evening Star reverse-bloom echo! */
@@ -1197,9 +1199,9 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
         pt->active = 1;
         pt->x = (int32_t)norm_x << 8;
         pt->y = (int32_t)norm_y << 8;
-        int32_t r1 = (int32_t)(next_prng() & 63U) - 32;
-        pt->vx = (norm_x < 120 ? 34 : -34) * 256;
-        pt->vy = (r1 - 14) * 256;
+        int32_t r1 = (int32_t)(next_prng() & 31U) - 16;
+        pt->vx = (norm_x < 120 ? 20 : -20) * 256;
+        pt->vy = (r1 - 8) * 256;
         pt->radius = 3;
         pt->voice_enabled = 0; /* played note already sounds; particle excites strings & nebulas */
         pt->level = 64;
@@ -1698,7 +1700,7 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             int32_t mod_sig = ((int32_t)fast_sine_q15(v->phase_m) * v->mod_env_q15) * 2;
             v->phase_c += v->inc_c + (uint32_t)mod_sig;
 
-            int32_t osc = (v->voice_kind == 1 || v->voice_kind == 2)
+            int32_t osc = (v->voice_kind == 2)
                         ? fast_tri_q15(v->phase_c)
                         : fast_sine_q15(v->phase_c);
             if (v->inc_o) {
