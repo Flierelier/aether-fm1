@@ -79,6 +79,7 @@ static uint8_t s_selected_obj; /* 0..num_planets-1, then nebulas, then resonator
 static uint32_t s_prev_keys;
 static uint32_t s_prev_buttons;
 static uint32_t s_last_phys_ms;
+static uint32_t s_last_band_ms;
 static uint32_t s_arp_press_ms;
 static uint32_t s_key_hold_ms;
 static uint32_t s_zen_count;
@@ -1178,8 +1179,10 @@ void aether_ui_control_tick(void) {
         g_aether.cpu_load_pct = (uint8_t)est;
     }
 
-    /* 6. Submit 1 non-blocking 240x16 DMA band per control tick (never blocks audio!) */
-    if (fm1_screen_pending() == 0) {
+    /* 6. Submit 1 non-blocking 240x16 DMA band paced at ~22 FPS (every 3 ms)
+     *    so SPI LCD DMA never competes with audio DMA on the internal SRAM bus! */
+    if ((uint32_t)(now - s_last_band_ms) >= 3U && fm1_screen_pending() == 0) {
+        s_last_band_ms = now;
         knob_tile_t tiles[4];
         build_page_tiles(tiles);
 

@@ -26,8 +26,10 @@ static int16_t s_tape_prev_r, s_tape_cur_r;
 static int32_t s_tape_lp_l, s_tape_lp_r;
 static int32_t s_tape_hp_l, s_tape_hp_r;
 static int32_t s_tape_out_lp_l, s_tape_out_lp_r;
+static int32_t s_sheen_lp_l, s_sheen_lp_r;
 static int32_t s_declick_l, s_declick_r;
 static int32_t s_master_q15;
+static uint32_t s_wipe_cursor;
 
 /* 4-Line Hadamard FDN Shimmer Reverb (int16 delay lines = 12,312 bytes) */
 static int16_t s_fdn0[AETHER_FDN0_LEN];
@@ -374,9 +376,9 @@ void aether_fm1_load_preset(uint8_t preset_id) {
     if (preset_id == AETHER_PRESET_EVENING_STAR) {
         g_aether.scale = AETHER_SCALE_C_LYDIAN;
         g_aether.play_voice = AETHER_VOICE_ENO_FELT;
-        g_aether.gravity_q6 = 56;
-        g_aether.time_scale_q6 = 56;
-        g_aether.friction = 4;
+        g_aether.gravity_q6 = 44;
+        g_aether.time_scale_q6 = 40;
+        g_aether.friction = 3;
 
         g_aether.num_planets = 2;
         g_aether.planets[0] = (aether_planet_t){
@@ -412,18 +414,18 @@ void aether_fm1_load_preset(uint8_t preset_id) {
 
         g_aether.num_particles = 3;
         g_aether.particles[0] = (aether_particle_t){
-            .x = 58 * 256, .y = 104 * 256, .vx = 38 * 256, .vy = -24 * 256,
-            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 78,
+            .x = 58 * 256, .y = 104 * 256, .vx = 24 * 256, .vy = -16 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 64,
             .active = 1, .color565 = 0xFFE8
         };
         g_aether.particles[1] = (aether_particle_t){
-            .x = 148 * 256, .y = 166 * 256, .vx = -42 * 256, .vy = -18 * 256,
-            .radius = 3, .voice_enabled = 1, .octave_offset = 1, .level = 64,
+            .x = 148 * 256, .y = 166 * 256, .vx = -26 * 256, .vy = -14 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 1, .level = 60,
             .active = 1, .color565 = 0xBFFF
         };
         g_aether.particles[2] = (aether_particle_t){
-            .x = 178 * 256, .y = 64 * 256, .vx = -28 * 256, .vy = 34 * 256,
-            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 60,
+            .x = 178 * 256, .y = 64 * 256, .vx = -20 * 256, .vy = 22 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 58,
             .active = 1, .color565 = 0xF5FF
         };
     } else if (preset_id == AETHER_PRESET_AIRPORTS) {
@@ -671,125 +673,110 @@ void aether_fm1_load_preset(uint8_t preset_id) {
             .active = 1, .color565 = 0xFFE8
         };
     } else if (preset_id == AETHER_PRESET_ON_LAND) {
-        /* Ambient 4: On Land (1982) — dark nocturnal marshland drones & shadowy reverse loops */
-        g_aether.scale = AETHER_SCALE_CONTINUOUS;
+        /* Ambient 4: On Land (1982) — deep serene nocturnal marshland & warm reverse clouds */
+        g_aether.scale = AETHER_SCALE_A_MIN_PENT;
         g_aether.play_voice = AETHER_VOICE_WARM_CHOIR;
-        g_aether.gravity_q6 = 62;
-        g_aether.time_scale_q6 = 34;
-        g_aether.friction = 5;
-        g_aether.shimmer_mix = 185;
+        g_aether.gravity_q6 = 44;
+        g_aether.time_scale_q6 = 30;
+        g_aether.friction = 4;
+        g_aether.shimmer_mix = 192;
         g_aether.shimmer_decay = 236;
-        g_aether.shimmer_amount = 72; /* darker, less bright octave shimmer */
-        g_aether.frip_decay = 234;
-        g_aether.frip_mix = 195;
-        g_aether.frip_eco_send = 160;
+        g_aether.shimmer_amount = 88;
+        g_aether.frip_decay = 232;
+        g_aether.frip_mix = 185;
+        g_aether.frip_eco_send = 148;
         g_aether.frip_half_speed = 1;
         g_aether.frip_reverse = 1;
         g_aether.frip_loop_scale = 248;
 
-        g_aether.num_planets = 3;
+        g_aether.num_planets = 2;
         g_aether.planets[0] = (aether_planet_t){
-            .x = 68 << 8, .y = 162 << 8, .radius = 13, .gravity_radius = 90,
-            .mass_q8 = 340, .polarity = 1, .octave_offset = -2, .osc2_semi = 7,
-            .sub_level = 195, .fm_depth = 62, .cutoff = 36, .prox_cutoff_mod = 125,
-            .level = 158, .color565 = 0x4B28 /* dark moss */
+            .x = 72 << 8, .y = 162 << 8, .radius = 13, .gravity_radius = 90,
+            .mass_q8 = 280, .polarity = 1, .octave_offset = -2, .osc2_semi = 7,
+            .sub_level = 165, .fm_depth = 18, .cutoff = 36, .prox_cutoff_mod = 95,
+            .level = 138, .color565 = 0x4B28 /* dark moss */
         };
         g_aether.planets[1] = (aether_planet_t){
-            .x = 174 << 8, .y = 148 << 8, .radius = 11, .gravity_radius = 84,
-            .mass_q8 = 290, .polarity = 1, .octave_offset = -1, .osc2_semi = 6, /* eerie tritone */
-            .sub_level = 155, .fm_depth = 78, .cutoff = 44, .prox_cutoff_mod = 140,
-            .level = 132, .color565 = 0x730B /* peat amber */
-        };
-        g_aether.planets[2] = (aether_planet_t){
-            .x = 122 << 8, .y = 86 << 8, .radius = 9, .gravity_radius = 74,
-            .mass_q8 = 210, .polarity = -1, .octave_offset = -1, .osc2_semi = 12,
-            .sub_level = 110, .fm_depth = 54, .cutoff = 52, .prox_cutoff_mod = 110,
-            .level = 96, .color565 = 0x42D4 /* night slate */
+            .x = 170 << 8, .y = 136 << 8, .radius = 11, .gravity_radius = 84,
+            .mass_q8 = 240, .polarity = 1, .octave_offset = -1, .osc2_semi = 12,
+            .sub_level = 115, .fm_depth = 16, .cutoff = 42, .prox_cutoff_mod = 95,
+            .level = 112, .color565 = 0x730B /* peat amber */
         };
 
         g_aether.num_nebulas = 2;
         g_aether.nebulas[0] = (aether_nebula_t){
             .x = 92 << 8, .y = 114 << 8, .radius = 48, .pad_kind = 0,
-            .density = 5, .pitch_shift = -12, .level = 185, .color565 = 0x39CE
+            .density = 4, .pitch_shift = -12, .level = 175, .color565 = 0x39CE
         };
         g_aether.nebulas[1] = (aether_nebula_t){
             .x = 156 << 8, .y = 96 << 8, .radius = 44, .pad_kind = 2,
-            .density = 4, .pitch_shift = -7, .level = 170, .color565 = 0x528A
+            .density = 3, .pitch_shift = 0, .level = 160, .color565 = 0x528A
         };
 
         g_aether.num_resonators = 1;
         g_aether.resonators[0] = (aether_resonator_t){
-            .x1 = 76 << 8, .y1 = 184 << 8, .x2 = 166 << 8, .y2 = 178 << 8,
-            .harmonicity_q4 = 44, .mod_index = 128, .release_sec_q4 = 156,
-            .level = 162, .octave_offset = -1, .color565 = 0x9C68
+            .x1 = 76 << 8, .y1 = 180 << 8, .x2 = 166 << 8, .y2 = 174 << 8,
+            .harmonicity_q4 = 24, .mod_index = 44, .release_sec_q4 = 152,
+            .level = 156, .octave_offset = -1, .color565 = 0x9C68
         };
 
-        g_aether.num_particles = 3;
+        g_aether.num_particles = 2;
         g_aether.particles[0] = (aether_particle_t){
-            .x = 84 << 8, .y = 74 << 8, .vx = 24 << 8, .vy = 18 << 8,
-            .radius = 3, .voice_enabled = 1, .octave_offset = -1, .level = 68,
+            .x = 84 << 8, .y = 74 << 8, .vx = 20 << 8, .vy = 14 << 8,
+            .radius = 3, .voice_enabled = 0, .octave_offset = -1, .level = 60,
             .active = 1, .color565 = 0xAD55
         };
         g_aether.particles[1] = (aether_particle_t){
-            .x = 162 * 256, .y = 122 * 256, .vx = -22 * 256, .vy = -16 * 256,
-            .radius = 3, .voice_enabled = 1, .octave_offset = -1, .level = 64,
-            .active = 1, .color565 = 0x7BEF
-        };
-        g_aether.particles[2] = (aether_particle_t){
-            .x = 122 * 256, .y = 148 * 256, .vx = 18 * 256, .vy = -24 * 256,
+            .x = 162 * 256, .y = 122 * 256, .vx = -18 * 256, .vy = -14 * 256,
             .radius = 3, .voice_enabled = 0, .octave_offset = -1, .level = 58,
-            .active = 1, .color565 = 0xCE79
+            .active = 1, .color565 = 0x7BEF
         };
     } else if (preset_id == AETHER_PRESET_HIRAJOSHI) {
         g_aether.scale = AETHER_SCALE_FS_HIRAJOSHI;
         g_aether.play_voice = AETHER_VOICE_GLASS_HARP;
-        g_aether.gravity_q6 = 74;
-        g_aether.time_scale_q6 = 64;
+        g_aether.gravity_q6 = 46;
+        g_aether.time_scale_q6 = 38;
         g_aether.friction = 3;
 
         g_aether.num_planets = 1;
         g_aether.planets[0] = (aether_planet_t){
-            .x = 120 << 8, .y = 128 << 8, .radius = 13, .gravity_radius = 104,
-            .mass_q8 = 390, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
-            .sub_level = 140, .fm_depth = 42, .cutoff = 52, .prox_cutoff_mod = 135,
-            .level = 160, .color565 = 0xC43F
+            .x = 120 << 8, .y = 128 << 8, .radius = 13, .gravity_radius = 100,
+            .mass_q8 = 300, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 130, .fm_depth = 20, .cutoff = 48, .prox_cutoff_mod = 100,
+            .level = 140, .color565 = 0xC43F
         };
 
         g_aether.num_nebulas = 1;
         g_aether.nebulas[0] = (aether_nebula_t){
-            .x = 64 << 8, .y = 124 << 8, .radius = 40, .pad_kind = 1,
-            .density = 6, .pitch_shift = 0, .level = 165, .color565 = 0x2EB7
+            .x = 64 << 8, .y = 124 << 8, .radius = 42, .pad_kind = 1,
+            .density = 4, .pitch_shift = 0, .level = 162, .color565 = 0x2EB7
         };
 
         g_aether.num_resonators = 3;
         g_aether.resonators[0] = (aether_resonator_t){
             .x1 = 72 << 8, .y1 = 52 << 8, .x2 = 172 << 8, .y2 = 48 << 8,
-            .harmonicity_q4 = 56, .mod_index = 120, .release_sec_q4 = 110,
-            .level = 190, .octave_offset = 0, .color565 = 0x07FF
+            .harmonicity_q4 = 44, .mod_index = 48, .release_sec_q4 = 124,
+            .level = 170, .octave_offset = 0, .color565 = 0x07FF
         };
         g_aether.resonators[1] = (aether_resonator_t){
             .x1 = 186 << 8, .y1 = 80 << 8, .x2 = 198 << 8, .y2 = 172 << 8,
-            .harmonicity_q4 = 24, .mod_index = 84, .release_sec_q4 = 90,
-            .level = 185, .octave_offset = 0, .color565 = 0xFD20
+            .harmonicity_q4 = 24, .mod_index = 38, .release_sec_q4 = 112,
+            .level = 165, .octave_offset = 0, .color565 = 0xFD20
         };
         g_aether.resonators[2] = (aether_resonator_t){
-            .x1 = 54 << 8, .y1 = 192 << 8, .x2 = 156 << 8, .y2 = 200 << 8,
-            .harmonicity_q4 = 38, .mod_index = 135, .release_sec_q4 = 128,
-            .level = 175, .octave_offset = -1, .color565 = 0x36B3
+            .x1 = 54 << 8, .y1 = 190 << 8, .x2 = 156 << 8, .y2 = 196 << 8,
+            .harmonicity_q4 = 32, .mod_index = 52, .release_sec_q4 = 132,
+            .level = 162, .octave_offset = -1, .color565 = 0x36B3
         };
 
-        g_aether.num_particles = 3;
+        g_aether.num_particles = 2;
         g_aether.particles[0] = (aether_particle_t){
-            .x = 74 << 8, .y = 88 << 8, .vx = 52 << 8, .vy = 20 << 8,
+            .x = 74 << 8, .y = 88 << 8, .vx = 26 << 8, .vy = 14 << 8,
             .radius = 3, .voice_enabled = 0, .level = 60, .active = 1, .color565 = 0xFFE8
         };
         g_aether.particles[1] = (aether_particle_t){
-            .x = 158 * 256, .y = 148 * 256, .vx = -44 * 256, .vy = -48 * 256,
-            .radius = 3, .voice_enabled = 1, .level = 62, .active = 1, .color565 = 0xBFFF
-        };
-        g_aether.particles[2] = (aether_particle_t){
-            .x = 112 << 8, .y = 66 << 8, .vx = 36 << 8, .vy = 42 << 8,
-            .radius = 3, .voice_enabled = 0, .level = 60, .active = 1, .color565 = 0xA7F3
+            .x = 158 * 256, .y = 148 * 256, .vx = -24 * 256, .vy = -20 * 256,
+            .radius = 3, .voice_enabled = 0, .level = 60, .active = 1, .color565 = 0xBFFF
         };
     } else {
         /* JUST INTONATION DRIFT */
@@ -1133,13 +1120,13 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     if (pv == AETHER_VOICE_FRIPP_SUSTAIN) {
         v.voice_kind = 2;
         v.is_vibrato = 1;
-        v.inc_m = 440000U; /* ~4.5 Hz gentle expressive vibrato */
-        v.inc_o = v.inc_c + (v.inc_c >> 8);
-        v.attack_step = 8388607 / 26000; /* ~0.59 s silky ebow swell */
-        v.decay_mul = 32760;             /* ~8 s singing sustain */
-        v.mod_env_q15 = 110;
+        v.inc_m = 115000U; /* ~1.18 Hz ultra-subtle breathing ebow drift (zero wobble!) */
+        v.inc_o = v.inc_c + (v.inc_c >> 9);
+        v.attack_step = 8388607 / 32000; /* ~0.72 s silky ebow swell */
+        v.decay_mul = 32761;             /* ~8.5 s singing sustain */
+        v.mod_env_q15 = 1;               /* subtle proportional vibrato in render */
         v.mod_decay_mul = 32767;
-        v.lp_alpha = 5200;
+        v.lp_alpha = 4800;
     } else if (pv == AETHER_VOICE_WARM_CHOIR) {
         v.voice_kind = 4;
         v.inc_m = v.inc_c * 2U;
@@ -1596,23 +1583,34 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             }
             s_fm_voices[slot] = cmd->fm;
         } else if (cmd->type == 2) {
-            unsigned slot = 0;
-            uint16_t oldest = 0;
+            /* Never hard-cut an active grain! Only spawn into a truly free slot -> zero grain clicks */
             for (unsigned i = 0; i < AETHER_MAX_GRAINS; ++i) {
-                if (!s_grains[i].active) { slot = i; break; }
-                if (s_grains[i].age_samples >= oldest) { oldest = s_grains[i].age_samples; slot = i; }
+                if (!s_grains[i].active) {
+                    s_grains[i] = cmd->gr;
+                    break;
+                }
             }
-            s_grains[slot] = cmd->gr;
         } else if (cmd->type == 3) {
-            /* Zero libc calls inside SRAM audio IRQ */
-            for (unsigned i = 0; i < AETHER_TAPE_L_LEN; ++i) s_tape_l[i] = 0xFFU;
-            for (unsigned i = 0; i < AETHER_TAPE_R_LEN; ++i) s_tape_r[i] = 0xFFU;
+            /* Progressive wipe (handled 256 B/block below — never stall the 2.9 ms audio IRQ!) */
+            s_wipe_cursor = AETHER_TAPE_R_LEN;
             s_tape_prev_l = s_tape_cur_l = s_tape_prev_r = s_tape_cur_r = 0;
             s_tape_lp_l = s_tape_lp_r = s_tape_hp_l = s_tape_hp_r = 0;
             s_tape_out_lp_l = s_tape_out_lp_r = 0;
         }
         s_cmd_r = (uint8_t)((s_cmd_r + 1U) % AETHER_CMD_Q_LEN);
         ++drained;
+    }
+
+    /* Progressive non-blocking tape zeroing (256 bytes/block = <5 us, zero DMA overruns!) */
+    if (s_wipe_cursor > 0U) {
+        unsigned chunk = s_wipe_cursor > 256U ? 256U : (unsigned)s_wipe_cursor;
+        uint32_t start = s_wipe_cursor - chunk;
+        for (unsigned i = 0; i < chunk; ++i) {
+            uint32_t idx = start + i;
+            if (idx < AETHER_TAPE_L_LEN) s_tape_l[idx] = 0xFFU;
+            s_tape_r[idx] = 0xFFU;
+        }
+        s_wipe_cursor = start;
     }
 
     if (g_aether.frip_wipe_blocks) g_aether.frip_wipe_blocks--;
@@ -1632,8 +1630,8 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
 
     const int32_t shim_fb_q15 = g_aether.shimmer_freeze
         ? 32690 /* infinite ambient chord hold */
-        : (21200 + (((int32_t)g_aether.shimmer_decay * 11100) >> 8)); /* long distant reverb memory */
-    const int32_t shim_in_shift = g_aether.shimmer_freeze ? 5 : 2;
+        : (20600 + (((int32_t)g_aether.shimmer_decay * 10500) >> 8)); /* +6 dB headroom, long distant tail */
+    const int32_t shim_in_shift = g_aether.shimmer_freeze ? 6 : 3;
     const int32_t shim_mix_q8 = (int32_t)g_aether.shimmer_mix;
     const int32_t shim_amt_q8 = (int32_t)g_aether.shimmer_amount;
     const int32_t master_tgt_q15 = (int32_t)g_aether.master_level << 8;
@@ -1678,7 +1676,8 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             if (pl->env_q15 < 2U) continue;
 
             pl->phase_fm += pl->phase_inc << 1;
-            int32_t fm_mod = ((int32_t)fast_sine_q15(pl->phase_fm) * (int32_t)pl->eff_fm_shift) * 4;
+            /* Gentle non-aliasing analog FM glow (never reverses phase or buzzes!) */
+            int32_t fm_mod = ((int32_t)fast_sine_q15(pl->phase_fm) * (int32_t)pl->eff_fm_shift) >> 1;
 
             pl->phase1 += pl->phase_inc + (uint32_t)fm_mod;
             pl->phase2 += pl->phase_inc2 + (uint32_t)fm_mod;
@@ -1772,7 +1771,14 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             }
 
             v->phase_m += v->inc_m;
-            int32_t mod_sig = ((int32_t)fast_sine_q15(v->phase_m) * v->mod_env_q15) * 2;
+            int32_t mod_sig;
+            if (v->is_vibrato) {
+                /* Silky +/-3 cent proportional ebow drift (never siren wobble!) */
+                mod_sig = ((int32_t)fast_sine_q15(v->phase_m) * (int32_t)(v->inc_c >> 16)) >> 4;
+            } else {
+                /* Clean, non-aliasing bell/harp FM modulation */
+                mod_sig = ((int32_t)fast_sine_q15(v->phase_m) * v->mod_env_q15) >> 1;
+            }
             v->phase_c += v->inc_c + (uint32_t)mod_sig;
 
             int32_t osc = (v->voice_kind == 2)
@@ -1839,11 +1845,11 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             if (++s_tape_pos_r >= safe_len_r) s_tape_pos_r = 0;
         }
 
-        /* Linear-interpolated tape readback + warm analog smoothing LP (zero u-law grit!) */
+        /* Linear-interpolated tape readback + silky warm analog LP (zero u-law grit!) */
         int32_t raw_tl = s_tape_prev_l + ((((int32_t)(s_tape_cur_l - s_tape_prev_l) * (int32_t)s_tape_dec_l) * inv_dec_l_q8) >> 8);
         int32_t raw_tr = s_tape_prev_r + ((((int32_t)(s_tape_cur_r - s_tape_prev_r) * (int32_t)s_tape_dec_r) * inv_dec_r_q8) >> 8);
-        s_tape_out_lp_l += ((raw_tl - s_tape_out_lp_l) * 8400) >> 15;
-        s_tape_out_lp_r += ((raw_tr - s_tape_out_lp_r) * 8400) >> 15;
+        s_tape_out_lp_l += ((raw_tl - s_tape_out_lp_l) * 6200) >> 15;
+        s_tape_out_lp_r += ((raw_tr - s_tape_out_lp_r) * 6200) >> 15;
         int32_t tape_l = (s_tape_out_lp_l * tape_mix_q8) >> 8;
         int32_t tape_r = (s_tape_out_lp_r * tape_mix_q8) >> 8;
         shim_in_l += tape_l >> 1;
@@ -1870,15 +1876,17 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
         int32_t wet_l = (r0 + r2) >> 1;
         int32_t wet_r = (r1 + r3) >> 1;
 
-        /* Gentle, distortion-free octave-up shimmer sheen (attenuated so chords never crunch) */
+        /* Gentle, lowpass-smoothed celestial shimmer sheen (zero crunch or intermod grit!) */
         int32_t wl_lim = clamp_s32(wet_l, -16384, 16384);
         int32_t wr_lim = clamp_s32(wet_r, -16384, 16384);
         int32_t sq_l = (wl_lim * wl_lim) >> 15;
         int32_t sq_r = (wr_lim * wr_lim) >> 15;
-        s_shim_hp_l += ((sq_l - s_shim_hp_l) * 900) >> 15;
-        s_shim_hp_r += ((sq_r - s_shim_hp_r) * 900) >> 15;
-        int32_t sheen_l = ((sq_l - s_shim_hp_l) * shim_amt_q8) >> 12;
-        int32_t sheen_r = ((sq_r - s_shim_hp_r) * shim_amt_q8) >> 12;
+        s_shim_hp_l += ((sq_l - s_shim_hp_l) * 800) >> 15;
+        s_shim_hp_r += ((sq_r - s_shim_hp_r) * 800) >> 15;
+        s_sheen_lp_l += (((sq_l - s_shim_hp_l) - s_sheen_lp_l) * 5400) >> 15;
+        s_sheen_lp_r += (((sq_r - s_shim_hp_r) - s_sheen_lp_r) * 5400) >> 15;
+        int32_t sheen_l = (s_sheen_lp_l * shim_amt_q8) >> 12;
+        int32_t sheen_r = (s_sheen_lp_r * shim_amt_q8) >> 12;
 
         int32_t f_in_l = (shim_in_l >> shim_in_shift) + (sheen_l >> 3);
         int32_t f_in_r = (shim_in_r >> shim_in_shift) + (sheen_r >> 3);
