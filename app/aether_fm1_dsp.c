@@ -25,6 +25,9 @@ static int16_t s_tape_prev_l, s_tape_cur_l;
 static int16_t s_tape_prev_r, s_tape_cur_r;
 static int32_t s_tape_lp_l, s_tape_lp_r;
 static int32_t s_tape_hp_l, s_tape_hp_r;
+static int32_t s_tape_out_lp_l, s_tape_out_lp_r;
+static int32_t s_declick_l, s_declick_r;
+static int32_t s_master_q15;
 
 /* 4-Line Hadamard FDN Shimmer Reverb (int16 delay lines = 12,312 bytes) */
 static int16_t s_fdn0[AETHER_FDN0_LEN];
@@ -82,15 +85,15 @@ static inline __attribute__((always_inline)) int16_t fast_tri_q15(uint32_t phase
     return (int16_t)v;
 }
 
-/* Soft cubic/piecewise saturator for Q15 -> Q15 (prevents harsh digital clipping) */
+/* Soft piecewise saturator for Q15 -> Q15 (ZERO division, pure 32-bit shift!) */
 static inline __attribute__((always_inline)) int16_t soft_clip_q15(int32_t x) {
     if (x >= 32767) return 32767;
     if (x <= -32767) return -32767;
-    /* Gentle analog knee above +/-24576 */
+    /* Gentle analog knee above +/-24576: 2/3 ~= 43691 / 65536 */
     int32_t ax = x < 0 ? -x : x;
     if (ax > 24576) {
         int32_t over = ax - 24576;
-        int32_t compressed = 24576 + ((over * 2) / 3);
+        int32_t compressed = 24576 + ((over * 43691) >> 16);
         if (compressed > 32767) compressed = 32767;
         return (int16_t)(x < 0 ? -compressed : compressed);
     }
@@ -342,6 +345,7 @@ void aether_fm1_load_preset(uint8_t preset_id) {
 
     /* Preserve master level & clear audio tails cleanly */
     uint8_t saved_lvl = g_aether.master_level ? g_aether.master_level : 108U;
+    s_master_q15 = 0; /* smooth click-free fade-in on preset switch */
     memset(&g_aether, 0, sizeof g_aether);
     memset(s_fm_voices, 0, sizeof s_fm_voices);
     memset(s_grains, 0, sizeof s_grains);
@@ -865,6 +869,7 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
     /* Preserve master level & gently fade/clear previous voices & tape */
     uint8_t saved_lvl = g_aether.master_level ? g_aether.master_level : 108U;
     uint8_t saved_preset = g_aether.preset_id;
+    s_master_q15 = 0; /* smooth click-free fade-in on Zen Random */
     memset(&g_aether, 0, sizeof g_aether);
     memset(s_fm_voices, 0, sizeof s_fm_voices);
     memset(s_grains, 0, sizeof s_grains);
@@ -1528,12 +1533,21 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
     while (s_cmd_r != s_cmd_w && drained < 8U) {
         const aether_cmd_t *cmd = &s_cmd_q[s_cmd_r];
         if (cmd->type == 1) {
-            /* Spawn FM voice into free or oldest slot */
+            /* Spawn FM voice into free slot, or quietest active slot (de-clicked!) */
             unsigned slot = 0;
-            uint32_t oldest = 0;
+            int32_t quietest = 0x7FFFFFFF;
             for (unsigned i = 0; i < AETHER_MAX_FM_VOICES; ++i) {
                 if (!s_fm_voices[i].active) { slot = i; break; }
-                if (s_fm_voices[i].age_blocks >= oldest) { oldest = s_fm_voices[i].age_blocks; slot = i; }
+                if (s_fm_voices[i].env_q23 < quietest) {
+                    quietest = s_fm_voices[i].env_q23;
+                    slot = i;
+                }
+            }
+            if (s_fm_voices[slot].active) {
+                int32_t env15 = s_fm_voices[slot].env_q23 >> 8;
+                int32_t old_sig = (s_fm_voices[slot].lp_state * env15) >> 15;
+                s_declick_l += (old_sig * (int32_t)s_fm_voices[slot].pan_l) >> 15;
+                s_declick_r += (old_sig * (int32_t)s_fm_voices[slot].pan_r) >> 15;
             }
             s_fm_voices[slot] = cmd->fm;
         } else if (cmd->type == 2) {
@@ -1549,6 +1563,8 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             for (unsigned i = 0; i < AETHER_TAPE_L_LEN; ++i) s_tape_l[i] = 0xFFU;
             for (unsigned i = 0; i < AETHER_TAPE_R_LEN; ++i) s_tape_r[i] = 0xFFU;
             s_tape_prev_l = s_tape_cur_l = s_tape_prev_r = s_tape_cur_r = 0;
+            s_tape_lp_l = s_tape_lp_r = s_tape_hp_l = s_tape_hp_r = 0;
+            s_tape_out_lp_l = s_tape_out_lp_r = 0;
         }
         s_cmd_r = (uint8_t)((s_cmd_r + 1U) % AETHER_CMD_Q_LEN);
         ++drained;
@@ -1575,7 +1591,7 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
     const int32_t shim_in_shift = g_aether.shimmer_freeze ? 5 : 2;
     const int32_t shim_mix_q8 = (int32_t)g_aether.shimmer_mix;
     const int32_t shim_amt_q8 = (int32_t)g_aether.shimmer_amount;
-    const int32_t master_q7 = (int32_t)g_aether.master_level;
+    const int32_t master_tgt_q15 = (int32_t)g_aether.master_level << 8;
 
     /* Count active voices & advance block age */
     uint8_t active_v = 0, active_g = 0;
@@ -1663,7 +1679,10 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             if (env > 255) env = 255;
 
             uint32_t idx = (gr->read_pos_q12 >> 12) & (AETHER_PAD_LEN - 1U);
-            int32_t samp = s_pad_table[idx];
+            uint32_t frac = (gr->read_pos_q12 >> 4) & 0xFFU;
+            int32_t s0 = s_pad_table[idx];
+            int32_t s1 = s_pad_table[(idx + 1U) & (AETHER_PAD_LEN - 1U)];
+            int32_t samp = s0 + (((s1 - s0) * (int32_t)frac) >> 8);
             gr->read_pos_q12 += gr->rate_q12;
 
             int32_t sig = (((samp * env) >> 8) * (int32_t)gr->gain) >> 9;
@@ -1685,7 +1704,8 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
                     v->attack_step = 0;
                 }
             } else if ((n & 15U) == 0U) {
-                v->env_q23 = (int32_t)(((int64_t)v->env_q23 * v->decay_mul) >> 15);
+                /* Pure 32-bit exponential decay (zero 64-bit __muldi3 calls in SRAM IRQ!) */
+                v->env_q23 = ((v->env_q23 >> 8) * (int32_t)v->decay_mul) >> 7;
                 if (v->env_q23 < 512) {
                     v->active = 0;
                     continue;
@@ -1709,7 +1729,7 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             }
 
             v->lp_state += ((osc - v->lp_state) * (int32_t)v->lp_alpha) >> 15;
-            int32_t sig = (int32_t)(((int64_t)v->lp_state * v->env_q23) >> 23);
+            int32_t sig = (v->lp_state * (v->env_q23 >> 8)) >> 15;
             int32_t sl = (sig * (int32_t)v->pan_l) >> 15;
             int32_t sr = (sig * (int32_t)v->pan_r) >> 15;
 
@@ -1762,11 +1782,13 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             if (++s_tape_pos_r >= safe_len_r) s_tape_pos_r = 0;
         }
 
-        /* Linear-interpolated tape readback -> silky smooth upsampling, zero division! */
-        int32_t tape_l = s_tape_prev_l + ((((int32_t)(s_tape_cur_l - s_tape_prev_l) * (int32_t)s_tape_dec_l) * inv_dec_l_q8) >> 8);
-        int32_t tape_r = s_tape_prev_r + ((((int32_t)(s_tape_cur_r - s_tape_prev_r) * (int32_t)s_tape_dec_r) * inv_dec_r_q8) >> 8);
-        tape_l = (tape_l * tape_mix_q8) >> 8;
-        tape_r = (tape_r * tape_mix_q8) >> 8;
+        /* Linear-interpolated tape readback + warm analog smoothing LP (zero u-law grit!) */
+        int32_t raw_tl = s_tape_prev_l + ((((int32_t)(s_tape_cur_l - s_tape_prev_l) * (int32_t)s_tape_dec_l) * inv_dec_l_q8) >> 8);
+        int32_t raw_tr = s_tape_prev_r + ((((int32_t)(s_tape_cur_r - s_tape_prev_r) * (int32_t)s_tape_dec_r) * inv_dec_r_q8) >> 8);
+        s_tape_out_lp_l += ((raw_tl - s_tape_out_lp_l) * 8400) >> 15;
+        s_tape_out_lp_r += ((raw_tr - s_tape_out_lp_r) * 8400) >> 15;
+        int32_t tape_l = (s_tape_out_lp_l * tape_mix_q8) >> 8;
+        int32_t tape_r = (s_tape_out_lp_r * tape_mix_q8) >> 8;
         shim_in_l += tape_l >> 1;
         shim_in_r += tape_r >> 1;
 
@@ -1791,16 +1813,18 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
         int32_t wet_l = (r0 + r2) >> 1;
         int32_t wet_r = (r1 + r3) >> 1;
 
-        /* Analog quadratic octave-up shimmer sheen: x^2 - DC */
-        int32_t sq_l = ((wet_l * wet_l) >> 14) - 8192;
-        int32_t sq_r = ((wet_r * wet_r) >> 14) - 8192;
-        s_shim_hp_l += ((sq_l - s_shim_hp_l) * 1400) >> 15;
-        s_shim_hp_r += ((sq_r - s_shim_hp_r) * 1400) >> 15;
-        int32_t sheen_l = ((sq_l - s_shim_hp_l) * shim_amt_q8) >> 11;
-        int32_t sheen_r = ((sq_r - s_shim_hp_r) * shim_amt_q8) >> 11;
+        /* Gentle, distortion-free octave-up shimmer sheen (attenuated so chords never crunch) */
+        int32_t wl_lim = clamp_s32(wet_l, -16384, 16384);
+        int32_t wr_lim = clamp_s32(wet_r, -16384, 16384);
+        int32_t sq_l = (wl_lim * wl_lim) >> 15;
+        int32_t sq_r = (wr_lim * wr_lim) >> 15;
+        s_shim_hp_l += ((sq_l - s_shim_hp_l) * 900) >> 15;
+        s_shim_hp_r += ((sq_r - s_shim_hp_r) * 900) >> 15;
+        int32_t sheen_l = ((sq_l - s_shim_hp_l) * shim_amt_q8) >> 12;
+        int32_t sheen_r = ((sq_r - s_shim_hp_r) * shim_amt_q8) >> 12;
 
-        int32_t f_in_l = (shim_in_l >> shim_in_shift) + (sheen_l >> 2);
-        int32_t f_in_r = (shim_in_r >> shim_in_shift) + (sheen_r >> 2);
+        int32_t f_in_l = (shim_in_l >> shim_in_shift) + (sheen_l >> 3);
+        int32_t f_in_r = (shim_in_r >> shim_in_shift) + (sheen_r >> 3);
 
         s_fdn0[s_fdn_pos[0]] = soft_clip_q15(((m0 * shim_fb_q15) >> 15) + f_in_l);
         s_fdn1[s_fdn_pos[1]] = soft_clip_q15(((m1 * shim_fb_q15) >> 15) + f_in_r);
@@ -1815,9 +1839,26 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
         int32_t shim_l = ((wet_l + sheen_l) * shim_mix_q8) >> 8;
         int32_t shim_r = ((wet_r + sheen_r) * shim_mix_q8) >> 8;
 
+        /* Decay voice-steal de-click residual smoothly (~12 ms exponential fade) */
+        if (s_declick_l || s_declick_r) {
+            dry_l += s_declick_l;
+            dry_r += s_declick_r;
+            s_declick_l = (s_declick_l * 32640) >> 15;
+            s_declick_r = (s_declick_r * 32640) >> 15;
+        }
+
+        /* Smooth per-sample master volume ramp (eliminates ADC pot zipper noise!) */
+        if (s_master_q15 < master_tgt_q15) {
+            s_master_q15 += 4;
+            if (s_master_q15 > master_tgt_q15) s_master_q15 = master_tgt_q15;
+        } else if (s_master_q15 > master_tgt_q15) {
+            s_master_q15 -= 4;
+            if (s_master_q15 < master_tgt_q15) s_master_q15 = master_tgt_q15;
+        }
+
         /* --- G. Master Sum, Soft Ceiling & Q15 -> Q23 Stereo Interleaved Output --- */
-        int32_t sum_l = ((dry_l + tape_l + shim_l) * master_q7) >> 7;
-        int32_t sum_r = ((dry_r + tape_r + shim_r) * master_q7) >> 7;
+        int32_t sum_l = ((dry_l + tape_l + shim_l) * s_master_q15) >> 15;
+        int32_t sum_r = ((dry_r + tape_r + shim_r) * s_master_q15) >> 15;
         int16_t out_l = soft_clip_q15(sum_l);
         int16_t out_r = soft_clip_q15(sum_r);
 

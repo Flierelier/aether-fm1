@@ -82,6 +82,8 @@ static uint32_t s_last_phys_ms;
 static uint32_t s_arp_press_ms;
 static uint32_t s_zen_count;
 static uint16_t s_last_battery;
+static uint16_t s_last_knob_adc;
+static uint8_t s_knob_init;
 static uint8_t s_arp_led_ticks;
 static uint8_t s_arp_long_fired;
 static uint8_t s_toast_ticks;
@@ -979,10 +981,18 @@ void aether_ui_control_tick(void) {
     s_last_battery = ctrl.battery;
     uint32_t now = fm1_millis();
 
-    /* Physical MASTER potentiometer (ADC 0..1023 -> 0..127) */
-    uint8_t master = (uint8_t)(ctrl.knob >> 3);
-    if (master < 4U) master = 0U;
-    g_aether.master_level = master;
+    /* Physical MASTER potentiometer (ADC 0..1023 -> 0..127) with +/-6 count hysteresis
+     * to completely eliminate analog ADC jitter / zipper noise */
+    if (ctrl.knob <= 1023U) {
+        int diff = (int)ctrl.knob - (int)s_last_knob_adc;
+        if (!s_knob_init || diff >= 6 || diff <= -6 || ctrl.knob < 8U || ctrl.knob > 1015U) {
+            s_knob_init = 1U;
+            s_last_knob_adc = ctrl.knob;
+            uint8_t master = (uint8_t)(ctrl.knob >> 3);
+            if (master < 4U) master = 0U;
+            g_aether.master_level = master;
+        }
+    }
 
     /* 1. 27 physical piano keys (rising edges trigger Eno/Fripp note + travelling particle!) */
     uint32_t new_keys = ctrl.keys & ~s_prev_keys;
