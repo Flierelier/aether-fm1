@@ -4,5 +4,6 @@
   "kinds": ["synth"],
   "image": "card.png",
   "guide": "https://flierelier.github.io/aether-fm1/",
-  "install": "https://flierelier.github.io/aether-fm1/flash.html"
+  "install": "https://flierelier.github.io/aether-fm1/flash.html",
+  "verify": "hub-261aae22"
 }
