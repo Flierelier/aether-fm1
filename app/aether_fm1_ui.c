@@ -80,10 +80,13 @@ static uint32_t s_prev_keys;
 static uint32_t s_prev_buttons;
 static uint32_t s_last_phys_ms;
 static uint32_t s_arp_press_ms;
+static uint32_t s_key_hold_ms;
 static uint32_t s_zen_count;
 static uint16_t s_last_battery;
 static uint16_t s_last_knob_adc;
 static uint8_t s_knob_init;
+static uint8_t s_held_key_idx;
+static uint8_t s_key_drone_fired;
 static uint8_t s_arp_led_ticks;
 static uint8_t s_arp_long_fired;
 static uint8_t s_toast_ticks;
@@ -370,10 +373,17 @@ static void render_top_hud(void) {
         fill_rect(76, 2, 114, 11, COL_TILE_BG);
         draw_text(80, 4, s_toast_msg, COL_GREEN);
     } else {
-        /* Middle: selected object + live tape/freeze badges */
-        char obj[6];
-        format_obj_tag(obj);
-        draw_text(74, 4, obj, COL_WHITE);
+        /* Middle: active timed drone countdown or selected object + live tape/freeze badges */
+        if (g_aether.drone_hold_ticks > 0U) {
+            uint32_t secs = ((uint32_t)g_aether.drone_hold_ticks + 29U) / 30U;
+            char dbuf[8] = "D:";
+            fmt_uint(dbuf + 2, secs);
+            draw_text(72, 4, dbuf, COL_AMBER);
+        } else {
+            char obj[6];
+            format_obj_tag(obj);
+            draw_text(74, 4, obj, COL_WHITE);
+        }
         draw_text(98, 4, g_aether.frip_rec ? "REC" : "HLD", g_aether.frip_rec ? COL_ROSE : COL_AMBER);
         if (g_aether.frip_half_speed) draw_text(122, 4, ".5", COL_INDIGO);
         if (g_aether.frip_reverse)    draw_text(138, 4, "RV", COL_AMBER);
@@ -417,12 +427,6 @@ static uint8_t avg_planet_cutoff(void) {
     for (unsigned i = 0; i < g_aether.num_planets; ++i) sum += g_aether.planets[i].cutoff;
     return (uint8_t)(sum / g_aether.num_planets);
 }
-static uint8_t avg_planet_fm(void) {
-    if (!g_aether.num_planets) return 0;
-    uint32_t sum = 0;
-    for (unsigned i = 0; i < g_aether.num_planets; ++i) sum += g_aether.planets[i].fm_depth;
-    return (uint8_t)(sum / g_aether.num_planets);
-}
 
 static void build_page_tiles(knob_tile_t t[4]) {
     memset(t, 0, 4U * sizeof(knob_tile_t));
@@ -453,12 +457,13 @@ static void build_page_tiles(knob_tile_t t[4]) {
     } else if (s_ui_page == AETHER_PAGE_ENV) {
         uint8_t dl = avg_planet_level();
         uint8_t dc = avg_planet_cutoff();
-        uint8_t df = avg_planet_fm();
         t[0].label = "K1 VOIC"; t[0].cur = g_aether.play_voice; t[0].max = AETHER_VOICE_COUNT - 1;
         strcpy(t[0].val, k_voice_short[g_aether.play_voice % AETHER_VOICE_COUNT]);
         t[1].label = "K2 DRON"; t[1].cur = dl; t[1].max = 255; fmt_pct(t[1].val, dl, 255);
-        t[2].label = "K3 CUTF"; t[2].cur = dc; t[2].max = 255; fmt_pct(t[2].val, dc, 255);
-        t[3].label = "K4 FM";   t[3].cur = df; t[3].max = 255; fmt_pct(t[3].val, df, 255);
+        t[2].label = "K3 DTIM"; t[2].cur = g_aether.drone_dur_sec; t[2].max = 24;
+        fmt_uint(t[2].val, g_aether.drone_dur_sec);
+        strcat(t[2].val, "S");
+        t[3].label = "K4 CUTF"; t[3].cur = dc; t[3].max = 255; fmt_pct(t[3].val, dc, 255);
     } else if (s_ui_page == AETHER_PAGE_EDIT) {
         uint8_t kind = 0, idx = 0;
         decode_selected_obj(&kind, &idx);
@@ -677,12 +682,12 @@ static void render_env_band(void) {
         draw_uint(178, 46, (uint32_t)g_aether.octave_shift, COL_CYAN);
     }
 
-    draw_param_row(76,  "K2 DRONE LVL", avg_planet_level(),  255, COL_CYAN);
-    draw_param_row(102, "K3 CUTOFF",    avg_planet_cutoff(), 255, COL_GREEN);
-    draw_param_row(128, "K4 FM DEPTH",  avg_planet_fm(),     255, COL_ROSE);
+    draw_param_row(76,  "K2 DRONE LVL", avg_planet_level(),       255, COL_CYAN);
+    draw_param_row(102, "K3 DRONE SEC", g_aether.drone_dur_sec,    24, COL_GREEN);
+    draw_param_row(128, "K4 CUTOFF",    avg_planet_cutoff(),      255, COL_ROSE);
 
-    draw_text(8, 162, "KEYS: PLAY VOICE + LAUNCH PART", COL_DIM);
-    draw_text(8, 176, "ALGO: SCALE   PRESET: SCENE", COL_DIM);
+    draw_text(8, 160, "HOLD KEY OR SEL: TIMED DRONE", COL_AMBER);
+    draw_text(8, 175, "AUTO SLOW FADE OUT AFTER TIME", COL_DIM);
     draw_text(8, 190, "ARP: PULSE  HOLD ARP: ZEN RND", COL_DIM);
 }
 
@@ -724,7 +729,7 @@ static void render_diag_band(void) {
  * FLASH PERSISTENCE (COMPACT SNAPSHOT IN USER FLASH SECTOR 0)
  * ============================================================================ */
 
-#define AETHER_FLASH_MAGIC 0xAE74E203U
+#define AETHER_FLASH_MAGIC 0xAE74E204U
 
 typedef struct {
     uint32_t magic;
@@ -735,7 +740,8 @@ typedef struct {
     uint8_t frip_mix, frip_eco_send, frip_half_speed, frip_reverse;
     uint8_t frip_loop_scale;
     int8_t transpose_semi;
-    uint16_t reserved;
+    uint8_t drone_dur_sec;
+    uint8_t reserved;
     uint32_t checksum;
 } aether_flash_record_t;
 
@@ -773,6 +779,7 @@ int aether_ui_save_flash(void) {
     rec.frip_reverse = g_aether.frip_reverse;
     rec.frip_loop_scale = g_aether.frip_loop_scale;
     rec.transpose_semi = g_aether.transpose_semi;
+    rec.drone_dur_sec = g_aether.drone_dur_sec;
     rec.checksum = record_checksum(&rec);
 
     if (fm1_flash_erase(0U) != FM1_FLASH_OK) return -1;
@@ -806,6 +813,7 @@ int aether_ui_load_flash(void) {
     g_aether.frip_reverse = rec.frip_reverse ? 1U : 0U;
     g_aether.frip_loop_scale = rec.frip_loop_scale < 64U ? 64U : rec.frip_loop_scale;
     g_aether.transpose_semi = rec.transpose_semi;
+    g_aether.drone_dur_sec = (rec.drone_dur_sec >= 4U && rec.drone_dur_sec <= 24U) ? rec.drone_dur_sec : 10U;
     return 0;
 }
 
@@ -871,12 +879,11 @@ static void apply_page_knobs(int16_t k1, int16_t k2, int16_t k3, int16_t k4) {
                 g_aether.planets[i].level = (uint8_t)clamp_int((int)g_aether.planets[i].level + k2 * 8, 0, 255);
         }
         if (k3) {
-            for (unsigned i = 0; i < g_aether.num_planets; ++i)
-                g_aether.planets[i].cutoff = (uint8_t)clamp_int((int)g_aether.planets[i].cutoff + k3 * 8, 0, 255);
+            g_aether.drone_dur_sec = (uint8_t)clamp_int((int)g_aether.drone_dur_sec + step_sign(k3) * 2, 4, 24);
         }
         if (k4) {
             for (unsigned i = 0; i < g_aether.num_planets; ++i)
-                g_aether.planets[i].fm_depth = (uint8_t)clamp_int((int)g_aether.planets[i].fm_depth + k4 * 8, 0, 255);
+                g_aether.planets[i].cutoff = (uint8_t)clamp_int((int)g_aether.planets[i].cutoff + k4 * 8, 0, 255);
         }
     } else if (s_ui_page == AETHER_PAGE_EDIT) {
         uint8_t kind = 0, idx = 0;
@@ -994,13 +1001,34 @@ void aether_ui_control_tick(void) {
         }
     }
 
-    /* 1. 27 physical piano keys (rising edges trigger Eno/Fripp note + travelling particle!) */
+    /* 1. 27 physical piano keys:
+     *    - Short tap: soft Eno/Fripp note + travelling particle
+     *    - Hold key (>= 220 ms): manually plays timed Drone on that exact note!
+     *    - Releasing all keys (or reaching drone_dur_sec): smooth ~7.5 s slow fade-out! */
     uint32_t new_keys = ctrl.keys & ~s_prev_keys;
     for (uint8_t k = 0; k < 27U; ++k) {
         if (new_keys & (1U << k)) {
             aether_fm1_play_key(k);
+            s_held_key_idx = k;
+            s_key_hold_ms = now;
+            s_key_drone_fired = 0U;
         }
         fm1_led_set(14U + k, (ctrl.keys & (1U << k)) != 0);
+    }
+    if (ctrl.keys != 0U) {
+        if (!s_key_drone_fired && (uint32_t)(now - s_key_hold_ms) >= 220U) {
+            s_key_drone_fired = 1U;
+            aether_fm1_trigger_drone(aether_fm1_key_to_midi(s_held_key_idx));
+            char msg[18] = "DRONE ";
+            fmt_uint(msg + 6, g_aether.drone_dur_sec);
+            strcat(msg, "S");
+            show_toast(msg);
+        }
+    } else if (s_prev_keys != 0U && s_key_drone_fired) {
+        /* Key released -> enter slow ~7.5 s velvet fade-out */
+        s_key_drone_fired = 0U;
+        aether_fm1_release_drone();
+        show_toast("DRONE FADE OUT");
     }
     s_prev_keys = ctrl.keys;
 
@@ -1018,10 +1046,25 @@ void aether_ui_control_tick(void) {
     if (pressed & (1U << BTN_EDIT)) s_ui_page = (s_ui_page == AETHER_PAGE_EDIT) ? AETHER_PAGE_SPACE : AETHER_PAGE_EDIT;
     if (pressed & (1U << BTN_GLO))  s_ui_page = (s_ui_page == AETHER_PAGE_DIAG) ? AETHER_PAGE_SPACE : AETHER_PAGE_DIAG;
 
-    /* SEL button: cycle object, or mute selected object when holding EDIT */
+    /* SEL button:
+     *   - Holding EDIT + SEL: mute/unmute selected object
+     *   - On EDIT page: cycle selected object
+     *   - On HOME/FX/LFO/ENV/GLO: manually trigger timed Drone Swell (or start slow fade-out!) */
     if (pressed & (1U << BTN_SEL)) {
-        if (held & (1U << BTN_EDIT)) toggle_selected_mute();
-        else cycle_selected_object(1);
+        if (held & (1U << BTN_EDIT)) {
+            toggle_selected_mute();
+        } else if (s_ui_page == AETHER_PAGE_EDIT) {
+            cycle_selected_object(1);
+        } else if (g_aether.drone_hold_ticks > 0U) {
+            aether_fm1_release_drone();
+            show_toast("DRONE FADE OUT");
+        } else {
+            aether_fm1_trigger_drone(0U);
+            char msg[18] = "DRONE ";
+            fmt_uint(msg + 6, g_aether.drone_dur_sec);
+            strcat(msg, "S");
+            show_toast(msg);
+        }
     }
 
     /* Direct live performance buttons */
@@ -1109,7 +1152,7 @@ void aether_ui_control_tick(void) {
     fm1_led_set(BTN_ENV,      s_ui_page == AETHER_PAGE_ENV);
     fm1_led_set(BTN_EDIT,     s_ui_page == AETHER_PAGE_EDIT);
     fm1_led_set(BTN_GLO,      s_ui_page == AETHER_PAGE_DIAG);
-    fm1_led_set(BTN_SEL,      s_ui_page == AETHER_PAGE_EDIT);
+    fm1_led_set(BTN_SEL,      s_ui_page == AETHER_PAGE_EDIT || g_aether.drone_hold_ticks > 0U);
     fm1_led_set(BTN_PLAY,     g_aether.sim_playing);
     fm1_led_set(BTN_REC,      g_aether.frip_rec);
     fm1_led_set(BTN_ARP,      s_arp_led_ticks > 0U);

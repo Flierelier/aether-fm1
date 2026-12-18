@@ -343,8 +343,9 @@ static uint16_t s_pad_bloom_ticks;
 void aether_fm1_load_preset(uint8_t preset_id) {
     if (preset_id >= AETHER_PRESET_COUNT) preset_id = 0;
 
-    /* Preserve master level & clear audio tails cleanly */
+    /* Preserve master level & drone duration; clear audio tails cleanly */
     uint8_t saved_lvl = g_aether.master_level ? g_aether.master_level : 108U;
+    uint8_t saved_dur = (g_aether.drone_dur_sec >= 4U && g_aether.drone_dur_sec <= 24U) ? g_aether.drone_dur_sec : 10U;
     s_master_q15 = 0; /* smooth click-free fade-in on preset switch */
     memset(&g_aether, 0, sizeof g_aether);
     memset(s_fm_voices, 0, sizeof s_fm_voices);
@@ -352,6 +353,9 @@ void aether_fm1_load_preset(uint8_t preset_id) {
 
     g_aether.preset_id = preset_id;
     g_aether.master_level = saved_lvl;
+    g_aether.drone_dur_sec = saved_dur;
+    g_aether.drone_hold_ticks = 0U; /* manual timed drone: silent until played! */
+    g_aether.drone_manual_inc = 0U;
     g_aether.sim_playing = 1;
     g_aether.prng_state = 19751978U + preset_id * 9973U;
 
@@ -866,8 +870,9 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
     if (seed == 0U) seed = 0xAE741978U;
     uint32_t rng = seed;
 
-    /* Preserve master level & gently fade/clear previous voices & tape */
+    /* Preserve master level & drone duration; gently fade/clear previous voices & tape */
     uint8_t saved_lvl = g_aether.master_level ? g_aether.master_level : 108U;
+    uint8_t saved_dur = (g_aether.drone_dur_sec >= 4U && g_aether.drone_dur_sec <= 24U) ? g_aether.drone_dur_sec : 10U;
     uint8_t saved_preset = g_aether.preset_id;
     s_master_q15 = 0; /* smooth click-free fade-in on Zen Random */
     memset(&g_aether, 0, sizeof g_aether);
@@ -877,6 +882,9 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
     g_aether.preset_id = saved_preset;
     g_aether.zen_seed = seed;
     g_aether.master_level = saved_lvl;
+    g_aether.drone_dur_sec = saved_dur;
+    g_aether.drone_hold_ticks = 0U; /* manual timed drone: silent until played! */
+    g_aether.drone_manual_inc = 0U;
     g_aether.sim_playing = 1;
     g_aether.prng_state = zen_next(&rng);
 
@@ -1218,11 +1226,41 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     }
 }
 
-void aether_fm1_play_key(uint8_t key_index_0_26) {
+uint8_t aether_fm1_key_to_midi(uint8_t key_index_0_26) {
     /* Map the 27 physical FM-1 keys cleanly into quantized scale degrees! */
     uint8_t y = (uint8_t)clamp_s32(226 - ((int32_t)key_index_0_26 * 196) / 26, 20, 226);
-    uint8_t midi = aether_quantize_y_to_midi(y, g_aether.scale, 0, 0);
-    aether_fm1_note_on(midi, 104, 1);
+    return aether_quantize_y_to_midi(y, g_aether.scale, 0, 0);
+}
+
+void aether_fm1_play_key(uint8_t key_index_0_26) {
+    aether_fm1_note_on(aether_fm1_key_to_midi(key_index_0_26), 104, 1);
+}
+
+void aether_fm1_trigger_drone(uint8_t midi_note_or_0) {
+    uint8_t dur = g_aether.drone_dur_sec;
+    if (dur < 4U) dur = 4U;
+    if (dur > 24U) dur = 24U;
+    g_aether.drone_hold_ticks = (uint16_t)dur * 30U;
+
+    if (midi_note_or_0 > 0U) {
+        int m = (int)midi_note_or_0 + (int)g_aether.transpose_semi + (int)g_aether.octave_shift * 12 - 12;
+        if (m < 24) m = 24;
+        if (m > 84) m = 84;
+        g_aether.drone_manual_inc = s_midi_inc[m];
+    } else {
+        g_aether.drone_manual_inc = 0U;
+    }
+
+    /* Visual ripple around active planets */
+    for (unsigned j = 0; j < g_aether.num_planets; ++j) {
+        push_burst(1, (uint8_t)(g_aether.planets[j].x >> 8),
+                      (uint8_t)(g_aether.planets[j].y >> 8),
+                      g_aether.planets[j].color565);
+    }
+}
+
+void aether_fm1_release_drone(void) {
+    g_aether.drone_hold_ticks = 0U;
 }
 
 void aether_fm1_kinetic_pulse(void) {
@@ -1301,6 +1339,39 @@ void aether_fm1_physics_step(void) {
             if (g_aether.tape_beads[i].alpha <= bead_fade) g_aether.tape_beads[i].active = 0;
             else g_aether.tape_beads[i].alpha = (uint8_t)(g_aether.tape_beads[i].alpha - bead_fade);
         }
+    }
+
+    /* Manual timed Drone Planet countdown ALWAYS runs (even when physics is paused!)
+     * so drones strictly respect their time limit and smoothly fade out to silence. */
+    if (g_aether.drone_hold_ticks > 0U) {
+        g_aether.drone_hold_ticks--;
+    }
+
+    /* Update Drone Planet pitch/filter targets even while paused so manual drones track keys */
+    for (unsigned j = 0; j < g_aether.num_planets; ++j) {
+        aether_planet_t *pl = &g_aether.planets[j];
+        uint8_t py = (uint8_t)clamp_s32(pl->y >> 8, 0, 239);
+        uint8_t px = (uint8_t)clamp_s32(pl->x >> 8, 0, 239);
+        uint32_t inc1 = (g_aether.drone_manual_inc != 0U)
+            ? (j == 0U ? g_aether.drone_manual_inc
+                       : (uint32_t)(((uint64_t)g_aether.drone_manual_inc * 98193ULL) >> 16))
+            : aether_quantize_y_to_inc(py, g_aether.scale, pl->octave_offset, g_aether.transpose_semi);
+        pl->phase_inc = inc1;
+        uint32_t inc2 = (pl->osc2_semi == 12) ? (inc1 * 2U)
+                      : (pl->osc2_semi == 7)  ? (uint32_t)(((uint64_t)inc1 * 98193ULL) >> 16)
+                                              : inc1;
+        pl->phase_inc2 = inc2 + (inc2 >> 9);
+        pan_gains_from_x(px, &pl->pan_l, &pl->pan_r);
+
+        uint32_t cut = (uint32_t)pl->cutoff + (((uint32_t)pl->proximity * pl->prox_cutoff_mod) >> 8);
+        if (cut > 255U) cut = 255U;
+        uint32_t tide_phase = ((g_aether.sim_ticks >> 1) * (2U + j) + j * 97U) & 255U;
+        uint32_t tide_tri = tide_phase < 128U ? tide_phase : (255U - tide_phase);
+        uint32_t breath_q8 = 166U + ((tide_tri * 90U) >> 7);
+        uint32_t eff_cut = (cut * breath_q8) >> 8;
+        pl->eff_alpha = (uint16_t)(700U + eff_cut * 68U);
+        uint32_t fmd = (uint32_t)pl->fm_depth + (pl->proximity >> 1);
+        pl->eff_fm_shift = (uint16_t)(fmd > 255U ? 255U : fmd);
     }
 
     if (!g_aether.sim_playing) return;
@@ -1470,33 +1541,6 @@ void aether_fm1_physics_step(void) {
         pt->trail_y[pt->trail_head] = (uint8_t)clamp_s32(py, 0, 239);
     }
 
-    /* Update Drone Planet DSP targets from Y position, scale, chord transpose & particle proximity */
-    for (unsigned j = 0; j < g_aether.num_planets; ++j) {
-        aether_planet_t *pl = &g_aether.planets[j];
-        uint8_t py = (uint8_t)clamp_s32(pl->y >> 8, 0, 239);
-        uint8_t px = (uint8_t)clamp_s32(pl->x >> 8, 0, 239);
-        uint32_t inc1 = aether_quantize_y_to_inc(py, g_aether.scale, pl->octave_offset, g_aether.transpose_semi);
-        pl->phase_inc = inc1;
-        /* Osc2 interval (e.g. +7 fifth = 1.498x, +12 octave = 2.0x) + subtle warm detune */
-        uint32_t inc2 = (pl->osc2_semi == 12) ? (inc1 * 2U)
-                      : (pl->osc2_semi == 7)  ? (uint32_t)(((uint64_t)inc1 * 98193ULL) >> 16)
-                                              : inc1;
-        pl->phase_inc2 = inc2 + (inc2 >> 9); /* +3.5 cents lush analog chorus */
-        pan_gains_from_x(px, &pl->pan_l, &pl->pan_r);
-
-        uint32_t cut = (uint32_t)pl->cutoff + (((uint32_t)pl->proximity * pl->prox_cutoff_mod) >> 8);
-        if (cut > 255U) cut = 255U;
-        /* Slow organic breathing pad-swell tide (14..26 s asynchronous cycle per planet) */
-        uint32_t tide_phase = ((g_aether.sim_ticks >> 1) * (2U + j) + j * 97U) & 255U;
-        uint32_t tide_tri = tide_phase < 128U ? tide_phase : (255U - tide_phase); /* 0..127 */
-        uint32_t breath_q8 = 166U + ((tide_tri * 90U) >> 7); /* 0.65 .. 1.00 smooth swell */
-        uint32_t eff_cut = (cut * breath_q8) >> 8;
-        /* Map 0..255 -> 1-pole LP alpha Q15 (700..18000) */
-        pl->eff_alpha = (uint16_t)(700U + eff_cut * 68U);
-        uint32_t fmd = (uint32_t)pl->fm_depth + (pl->proximity >> 1);
-        pl->eff_fm_shift = (uint16_t)(fmd > 255U ? 255U : fmd);
-    }
-
     /* Autonomous slow-swelling ambient pads (in Zen Random & Eno pad presets) */
     uint8_t pad_mode = (g_aether.zen_seed != 0U)
         || g_aether.preset_id == AETHER_PRESET_AIRPORTS
@@ -1616,13 +1660,21 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
         int32_t shim_in_l = 0, shim_in_r = 0;
         int32_t tape_in_l = 0, tape_in_r = 0;
 
-        /* --- A. Drone Planets (max 3) --- */
+        /* --- A. Drone Planets (max 3 — manually playable, time-limited, slow ~7s fade-out!) --- */
         for (unsigned i = 0; i < g_aether.num_planets; ++i) {
             aether_planet_t *pl = &g_aether.planets[i];
-            uint16_t tgt = pl->muted ? 0U : 32767U;
-            if (pl->env_q15 < tgt) pl->env_q15 = (uint16_t)(pl->env_q15 + 1U);
-            else if (pl->env_q15 > tgt) pl->env_q15 = (uint16_t)(pl->env_q15 - 1U);
-            if (pl->env_q15 < 4U) continue;
+            uint16_t tgt = (pl->muted || g_aether.drone_hold_ticks == 0U) ? 0U : 32767U;
+            if (pl->env_q15 < tgt) {
+                /* ~1.5 s gentle velvet swell-in */
+                if ((n & 1U) == 0U) pl->env_q15 = (uint16_t)(pl->env_q15 + 1U);
+            } else if (pl->env_q15 > tgt) {
+                /* ~7.5 s ultra-smooth exponential fade-out down to pure silence */
+                if ((n & 7U) == 0U) {
+                    uint16_t dec = (uint16_t)(((uint32_t)pl->env_q15 * 32764U) >> 15);
+                    pl->env_q15 = (dec < pl->env_q15) ? dec : (uint16_t)(pl->env_q15 - 1U);
+                }
+            }
+            if (pl->env_q15 < 2U) continue;
 
             pl->phase_fm += pl->phase_inc << 1;
             int32_t fm_mod = ((int32_t)fast_sine_q15(pl->phase_fm) * (int32_t)pl->eff_fm_shift) * 4;

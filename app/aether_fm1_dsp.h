@@ -241,6 +241,11 @@ typedef struct {
     /* Master output level from physical potentiometer (0..127) */
     uint8_t master_level;
 
+    /* Manual timed Drone Planet control (never drones forever!) */
+    uint8_t drone_dur_sec;      /* 4..24 s maximum hold before slow fade-out */
+    uint16_t drone_hold_ticks;  /* 30 Hz active hold countdown (0 = fading out / silent) */
+    uint32_t drone_manual_inc;  /* 0 = planet Y pitch, nonzero = played keyboard pitch */
+
     /* Active object counts */
     uint8_t num_planets;
     uint8_t num_particles;
@@ -283,6 +288,9 @@ void aether_fm1_physics_step(void);
 /* Live musician actions (control task or MIDI task via safe atomic queue) */
 void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_particle);
 void aether_fm1_play_key(uint8_t key_index_0_26);
+uint8_t aether_fm1_key_to_midi(uint8_t key_index_0_26);
+void aether_fm1_trigger_drone(uint8_t midi_note_or_0);
+void aether_fm1_release_drone(void);
 void aether_fm1_kinetic_pulse(void);
 void aether_fm1_wipe_tape(void);
 void aether_fm1_cycle_chord(int delta);
