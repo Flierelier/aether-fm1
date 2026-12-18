@@ -335,6 +335,8 @@ static void pan_gains_from_x(uint8_t x, int16_t *out_l, int16_t *out_r) {
  * 5. PRESETS & INITIALIZATION
  * ============================================================================ */
 
+static uint16_t s_pad_bloom_ticks;
+
 void aether_fm1_load_preset(uint8_t preset_id) {
     if (preset_id >= AETHER_PRESET_COUNT) preset_id = 0;
 
@@ -837,6 +839,7 @@ void aether_fm1_load_preset(uint8_t preset_id) {
             g_aether.particles[i].trail_y[k] = py;
         }
     }
+    s_pad_bloom_ticks = 90U;
 }
 
 static uint32_t zen_next(uint32_t *st) {
@@ -852,6 +855,8 @@ static int zen_range(uint32_t *st, int lo, int hi) {
     if (hi <= lo) return lo;
     return lo + (int)(zen_next(st) % (uint32_t)(hi - lo + 1));
 }
+
+static void trigger_ambient_pad_swell(uint8_t x, uint8_t y, int8_t oct_off, uint8_t level, uint8_t delay_blocks);
 
 void aether_fm1_randomize_meditative(uint32_t seed) {
     if (seed == 0U) seed = 0xAE741978U;
@@ -999,6 +1004,13 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
             g_aether.particles[i].trail_y[k] = (uint8_t)py;
         }
     }
+
+    /* 8. Immediately bloom 2 gossamer slow-swelling ambient pad tones (sunrise feel!) */
+    uint8_t pad1_y = (uint8_t)zen_range(&rng, 96, 152);
+    uint8_t pad2_y = (uint8_t)zen_range(&rng, 58, 112);
+    trigger_ambient_pad_swell((uint8_t)zen_range(&rng, 48, 108), pad1_y, 0, 84, 0);
+    trigger_ambient_pad_swell((uint8_t)zen_range(&rng, 132, 192), pad2_y, 0, 74, 140);
+    s_pad_bloom_ticks = 165U; /* next organic pad swell in ~5.5 seconds */
 }
 
 void aether_fm1_init(void) {
@@ -1033,6 +1045,32 @@ static void queue_grain(const aether_grain_t *g) {
     cmd.type = 2;
     cmd.gr = *g;
     push_cmd(&cmd);
+}
+
+static void trigger_ambient_pad_swell(uint8_t x, uint8_t y, int8_t oct_off, uint8_t level, uint8_t delay_blocks) {
+    aether_fm_voice_t v;
+    memset(&v, 0, sizeof v);
+    v.active = 1;
+    v.voice_kind = 4; /* warm choir / velvet ambient pad */
+    v.delay_blocks = delay_blocks;
+    v.inc_c = aether_quantize_y_to_inc(y, g_aether.scale, oct_off, g_aether.transpose_semi);
+    v.inc_m = v.inc_c * 2U;
+    /* Warm detuned fifth harmonic for lush Brian Eno / Apollo pad bloom */
+    v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1) + (v.inc_c >> 9);
+    v.attack_step = 8388607 / 132000; /* ~3.0 s ultra-smooth slow swell */
+    v.decay_mul = 32764;              /* ~10.5 s gentle meditative fade-out */
+    v.mod_env_q15 = 380;
+    v.mod_decay_mul = 32740;
+    v.lp_alpha = 4200;                /* warm silky lowpass (~900 Hz) */
+    pan_gains_from_x(x, &v.pan_l, &v.pan_r);
+    int32_t sc = (int32_t)level;
+    v.pan_l = (int16_t)((v.pan_l * sc) >> 7);
+    v.pan_r = (int16_t)((v.pan_r * sc) >> 7);
+    v.shimmer_send = 238;
+    v.tape_send = (uint8_t)((g_aether.frip_eco_send * 3U) >> 2);
+    queue_fm_voice(&v);
+    push_burst(1, x, y, 0x9CDF);
+    imprint_tape_bead(0x9CDF);
 }
 
 static void trigger_resonator_voice(const aether_resonator_t *r, uint8_t hit_x, uint8_t hit_y, uint8_t vel) {
@@ -1091,12 +1129,12 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     } else if (pv == AETHER_VOICE_WARM_CHOIR) {
         v.voice_kind = 4;
         v.inc_m = v.inc_c * 2U;
-        v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1); /* warm fifth */
-        v.attack_step = 8388607 / 28000; /* ~0.65s choir swell */
-        v.decay_mul = 32758;
-        v.mod_env_q15 = 800;
-        v.mod_decay_mul = 32710;
-        v.lp_alpha = 5200;
+        v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1) + (v.inc_c >> 9); /* warm detuned fifth */
+        v.attack_step = 8388607 / 80000; /* ~1.8 s lush ambient pad swell */
+        v.decay_mul = 32763;             /* ~9 s long ethereal tail */
+        v.mod_env_q15 = 520;
+        v.mod_decay_mul = 32735;
+        v.lp_alpha = 4600;
     } else if (pv == AETHER_VOICE_GLASS_HARP) {
         v.voice_kind = 3;
         v.inc_m = (uint32_t)(((uint64_t)v.inc_c * 44U) >> 4); /* 2.75 bell/glass */
@@ -1441,10 +1479,38 @@ void aether_fm1_physics_step(void) {
 
         uint32_t cut = (uint32_t)pl->cutoff + (((uint32_t)pl->proximity * pl->prox_cutoff_mod) >> 8);
         if (cut > 255U) cut = 255U;
+        /* Slow organic breathing pad-swell tide (14..26 s asynchronous cycle per planet) */
+        uint32_t tide_phase = ((g_aether.sim_ticks >> 1) * (2U + j) + j * 97U) & 255U;
+        uint32_t tide_tri = tide_phase < 128U ? tide_phase : (255U - tide_phase); /* 0..127 */
+        uint32_t breath_q8 = 166U + ((tide_tri * 90U) >> 7); /* 0.65 .. 1.00 smooth swell */
+        uint32_t eff_cut = (cut * breath_q8) >> 8;
         /* Map 0..255 -> 1-pole LP alpha Q15 (700..18000) */
-        pl->eff_alpha = (uint16_t)(700U + cut * 68U);
+        pl->eff_alpha = (uint16_t)(700U + eff_cut * 68U);
         uint32_t fmd = (uint32_t)pl->fm_depth + (pl->proximity >> 1);
         pl->eff_fm_shift = (uint16_t)(fmd > 255U ? 255U : fmd);
+    }
+
+    /* Autonomous slow-swelling ambient pads (in Zen Random & Eno pad presets) */
+    uint8_t pad_mode = (g_aether.zen_seed != 0U)
+        || g_aether.preset_id == AETHER_PRESET_AIRPORTS
+        || g_aether.preset_id == AETHER_PRESET_DISCREET_MUSIC
+        || g_aether.preset_id == AETHER_PRESET_APOLLO
+        || g_aether.preset_id == AETHER_PRESET_ON_LAND
+        || g_aether.preset_id == AETHER_PRESET_JUST_DRIFT;
+    if (pad_mode) {
+        if (s_pad_bloom_ticks > 0U) {
+            s_pad_bloom_ticks--;
+        } else {
+            if (g_aether.active_voices < 5U) {
+                uint8_t px = (uint8_t)(38U + (next_prng() % 164U));
+                uint8_t py = (uint8_t)(62U + (next_prng() % 98U));
+                int8_t oct = (g_aether.preset_id == AETHER_PRESET_ON_LAND) ? -1 : 0;
+                uint8_t lvl = (uint8_t)(66U + (next_prng() % 24U));
+                trigger_ambient_pad_swell(px, py, oct, lvl, 0);
+            }
+            /* Next serene pad swell in 5.5 .. 8.8 seconds */
+            s_pad_bloom_ticks = (uint16_t)(165U + (next_prng() % 100U));
+        }
     }
 }
 
