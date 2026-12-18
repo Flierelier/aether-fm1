@@ -1752,11 +1752,15 @@ static void toggle_step(unsigned step)
     step_follow = 0;
     if (page != TONE_EDIT && groove_pad_count(track)) drum_parts[track] = (uint8_t)drum;
 }
+static volatile unsigned aether_dedicated_mode = 1U;
+
 void groove_screen_init(void)
 {
-    fm1_engine_stop();
-    aether_ui_init();
-    return;
+    if (aether_dedicated_mode) {
+        fm1_engine_stop();
+        aether_ui_init();
+        return;
+    }
     track = cursor = drum = writing = page = fm_group = op = 0;
     music_page = subpage_return = project_return = rec_before_press = OVERVIEW;
     rec_down = rec_used = 0;
@@ -2567,8 +2571,10 @@ controls_done:
 
 void groove_screen_control(void)
 {
-    aether_ui_control_tick();
-    return;
+    if (aether_dedicated_mode) {
+        aether_ui_control_tick();
+        return;
+    }
     struct fm1_controls controls;
     fm1_controls_read(&controls);
     uint32_t now = fm1_millis(), key_down = controls.keys & ~previous_keys;
