@@ -1,0 +1,1303 @@
+/* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception
+ * AETHER-FM1 — Pure Fixed-Point Q15/Q23 Audio Engine & 2D Physics Simulation
+ * Zero float/double/malloc in the 44.118 kHz real-time audio path.
+ */
+#include "aether_fm1_dsp.h"
+#include <string.h>
+
+/* ============================================================================
+ * 1. STATIC SRAM AUDIO BUFFERS & LOOKUP TABLES (Strictly < 56 KiB total!)
+ * ============================================================================ */
+
+aether_state_t g_aether;
+
+/* Polyphonic voice pools in SRAM */
+static aether_fm_voice_t s_fm_voices[AETHER_MAX_FM_VOICES];
+static aether_grain_t s_grains[AETHER_MAX_GRAINS];
+
+/* Frippertronics Dual Asynchronous Stereo Tape Reels (8-bit u-law companded) */
+static uint8_t s_tape_l[AETHER_TAPE_L_LEN];
+static uint8_t s_tape_r[AETHER_TAPE_R_LEN];
+static uint32_t s_tape_pos_l, s_tape_pos_r;
+static uint8_t s_tape_dec_l, s_tape_dec_r;
+static int32_t s_tape_acc_l, s_tape_acc_r;
+static int16_t s_tape_prev_l, s_tape_cur_l;
+static int16_t s_tape_prev_r, s_tape_cur_r;
+static int32_t s_tape_lp_l, s_tape_lp_r;
+static int32_t s_tape_hp_l, s_tape_hp_r;
+
+/* 4-Line Hadamard FDN Shimmer Reverb (int16 delay lines = 12,312 bytes) */
+static int16_t s_fdn0[AETHER_FDN0_LEN];
+static int16_t s_fdn1[AETHER_FDN1_LEN];
+static int16_t s_fdn2[AETHER_FDN2_LEN];
+static int16_t s_fdn3[AETHER_FDN3_LEN];
+static uint16_t s_fdn_pos[4];
+static int32_t s_fdn_lp[4];
+static int32_t s_shim_hp_l, s_shim_hp_r;
+
+/* Lock-free single-producer/single-consumer note/grain queue from control -> audio */
+enum { AETHER_CMD_Q_LEN = 16 };
+typedef struct {
+    uint8_t type; /* 1=fm_voice, 2=grain, 3=wipe */
+    aether_fm_voice_t fm;
+    aether_grain_t gr;
+} aether_cmd_t;
+
+static aether_cmd_t s_cmd_q[AETHER_CMD_Q_LEN];
+static volatile uint8_t s_cmd_w, s_cmd_r;
+
+/* Built-in 2048-sample harmonic ambient pad table (initialized once at boot, 4 KiB) */
+static int16_t s_pad_table[AETHER_PAD_LEN];
+
+/* 256-entry full-wave Q15 sine LUT (512 B in SRAM audio data) */
+static int16_t s_sine_lut[256] FM1_AUDIO_DATA;
+
+/* 256-entry u-law decode LUT (512 B in SRAM audio data) */
+static int16_t s_ulaw_dec[256] FM1_AUDIO_DATA;
+
+/* 128-entry MIDI note -> 32-bit phase increment at 44118 Hz (512 B in SRAM) */
+static uint32_t s_midi_inc[128] FM1_AUDIO_DATA;
+
+/* ============================================================================
+ * 2. COMPACT INTEGER MATH & AUDIO HELPERS (100% SRAM-SAFE)
+ * ============================================================================ */
+
+static inline __attribute__((always_inline)) int32_t clamp_s32(int32_t v, int32_t lo, int32_t hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* Fast integer linear-interpolated sine from 32-bit phase -> Q15 (-32767..32767) */
+static inline __attribute__((always_inline)) int16_t fast_sine_q15(uint32_t phase) {
+    uint32_t idx = phase >> 24;
+    uint32_t frac = (phase >> 16) & 0xFFU;
+    int32_t a = s_sine_lut[idx];
+    int32_t b = s_sine_lut[(idx + 1U) & 0xFFU];
+    return (int16_t)(a + (((b - a) * (int32_t)frac) >> 8));
+}
+
+/* Fast triangle wave from 32-bit phase -> Q15 */
+static inline __attribute__((always_inline)) int16_t fast_tri_q15(uint32_t phase) {
+    uint32_t p = phase >> 16; /* 0..65535 */
+    int32_t v = (p < 32768U) ? ((int32_t)(p << 1) - 32768) : (32767 - (int32_t)((p - 32768U) << 1));
+    return (int16_t)v;
+}
+
+/* Soft cubic/piecewise saturator for Q15 -> Q15 (prevents harsh digital clipping) */
+static inline __attribute__((always_inline)) int16_t soft_clip_q15(int32_t x) {
+    if (x >= 32767) return 32767;
+    if (x <= -32767) return -32767;
+    /* Gentle analog knee above +/-24576 */
+    int32_t ax = x < 0 ? -x : x;
+    if (ax > 24576) {
+        int32_t over = ax - 24576;
+        int32_t compressed = 24576 + ((over * 2) / 3);
+        if (compressed > 32767) compressed = 32767;
+        return (int16_t)(x < 0 ? -compressed : compressed);
+    }
+    return (int16_t)x;
+}
+
+/* G.711 u-law encode: 16-bit signed linear -> 8-bit companded (14-bit dynamic range!) */
+static inline __attribute__((always_inline)) uint8_t ulaw_encode(int16_t sample) {
+    uint8_t sign = 0;
+    int32_t pcm = sample;
+    if (pcm < 0) {
+        pcm = -pcm;
+        sign = 0x80U;
+    }
+    pcm += 132;
+    if (pcm > 32767) pcm = 32767;
+
+    uint8_t exp = 7;
+    for (int32_t mask = 0x4000; (pcm & mask) == 0 && exp > 0; mask >>= 1) {
+        --exp;
+    }
+    uint8_t mant = (uint8_t)((pcm >> (exp + 3)) & 0x0FU);
+    return (uint8_t)(~(sign | (exp << 4) | mant));
+}
+
+/* Integer square root for 2D physics distances (runs only on control task) */
+static uint32_t isqrt32(uint32_t n) {
+    uint32_t x = n;
+    uint32_t y = (x + 1U) >> 1;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) >> 1;
+    }
+    return x;
+}
+
+static uint32_t next_prng(void) {
+    uint32_t t = (g_aether.prng_state += 0x6d2b79f5U);
+    t = (t ^ (t >> 15)) * (t | 1U);
+    t ^= t + (t ^ (t >> 7)) * (t | 61U);
+    return t ^ (t >> 14);
+}
+
+static void push_cmd(const aether_cmd_t *cmd) {
+    uint8_t next_w = (uint8_t)((s_cmd_w + 1U) % AETHER_CMD_Q_LEN);
+    if (next_w == s_cmd_r) return; /* drop gracefully if saturated */
+    s_cmd_q[s_cmd_w] = *cmd;
+    s_cmd_w = next_w;
+}
+
+static void push_burst(uint8_t kind, uint8_t x, uint8_t y, uint16_t color565) {
+    for (unsigned i = 0; i < AETHER_BURST_MAX; ++i) {
+        if (!g_aether.bursts[i].active) {
+            g_aether.bursts[i].active = 1;
+            g_aether.bursts[i].kind = kind;
+            g_aether.bursts[i].x = x;
+            g_aether.bursts[i].y = y;
+            g_aether.bursts[i].age = 0;
+            g_aether.bursts[i].color565 = color565;
+            return;
+        }
+    }
+}
+
+static void imprint_tape_bead(uint16_t color565) {
+    if (!g_aether.frip_enabled || !g_aether.frip_rec) return;
+    unsigned slot = 0;
+    uint8_t lowest = 255;
+    for (unsigned i = 0; i < AETHER_TAPE_BEADS; ++i) {
+        if (!g_aether.tape_beads[i].active) { slot = i; break; }
+        if (g_aether.tape_beads[i].alpha < lowest) { lowest = g_aether.tape_beads[i].alpha; slot = i; }
+    }
+    g_aether.tape_beads[slot].active = 1;
+    g_aether.tape_beads[slot].angle_l = g_aether.tape_head_l;
+    g_aether.tape_beads[slot].angle_r = g_aether.tape_head_r;
+    g_aether.tape_beads[slot].alpha = 240;
+    g_aether.tape_beads[slot].color565 = color565;
+}
+
+/* ============================================================================
+ * 3. LOOKUP TABLE INITIALIZATION (BOOT ONLY, NO RUNTIME FLOAT!)
+ * ============================================================================ */
+
+/* Pure integer Bhaskara-refined sine approximation used once at boot to fill s_sine_lut */
+static int16_t boot_sine_q15(unsigned idx256) {
+    /* Map 0..255 -> quadrant 0..64 with sign */
+    unsigned q = idx256 & 255U;
+    int sign = 1;
+    if (q >= 128U) { sign = -1; q -= 128U; }
+    if (q > 64U) q = 128U - q;
+    /* Bhaskara I formula in degrees x = q * 90 / 64:
+     * sin(x) ~= 4*x*(180-x) / (40500 - x*(180-x))  (error < 0.0016!) */
+    int64_t x = (int64_t)q * 9000 / 64; /* 0..9000 (0.01 deg units) */
+    int64_t p = x * (18000 - x);        /* max 81,000,000 */
+    int64_t num = 4 * p * 32767;
+    int64_t den = 405000000LL - p;
+    int32_t val = (int32_t)(num / den);
+    if (val > 32767) val = 32767;
+    return (int16_t)(sign * val);
+}
+
+static void init_tables(void) {
+    /* 1. 256-entry Q15 Sine LUT */
+    for (unsigned i = 0; i < 256; ++i) {
+        s_sine_lut[i] = boot_sine_q15(i);
+    }
+
+    /* 2. 256-entry G.711 u-law decode LUT */
+    for (unsigned i = 0; i < 256; ++i) {
+        uint8_t u = (uint8_t)(~i);
+        int32_t sign = (u & 0x80U) ? -1 : 1;
+        uint8_t exp = (uint8_t)((u >> 4) & 0x07U);
+        uint8_t mant = (uint8_t)(u & 0x0FU);
+        int32_t mag = (((int32_t)mant << 3) + 132) << exp;
+        mag -= 132;
+        if (mag > 32767) mag = 32767;
+        s_ulaw_dec[i] = (int16_t)(sign * mag);
+    }
+
+    /* 3. Exact 12-TET MIDI 0..127 -> 32-bit phase increment at 44118 Hz
+     * Anchor: MIDI 69 = 440.0 Hz -> inc = 440 * 2^32 / 44118 = 42834315
+     * Exact semitone multipliers for 0..11 in Q16: 2^(n/12) * 65536 */
+    static const uint32_t semi_q16[12] = {
+        65536U, 69433U, 73562U, 77936U, 82570U, 87480U,
+        92682U, 98193U, 104032U, 110218U, 116772U, 123715U
+    };
+    /* C0 = MIDI 12 -> 16.3516 Hz -> inc = 1591846 */
+    for (unsigned m = 0; m < 128; ++m) {
+        unsigned oct = m / 12U;
+        unsigned deg = m % 12U;
+        /* Base C-1 (MIDI 0) = 8.175799 Hz -> inc = 795923 */
+        uint64_t inc = ((uint64_t)795923ULL * semi_q16[deg]) >> 16;
+        if (oct <= 10) inc <<= oct;
+        if (inc > 0x7FFFFFFFULL) inc = 0x7FFFFFFFULL;
+        s_midi_inc[m] = (uint32_t)inc;
+    }
+
+    /* 4. Warm harmonic ambient pad table (2048 samples, seamless loop: fundamental + fifth + oct + 9th) */
+    for (unsigned i = 0; i < AETHER_PAD_LEN; ++i) {
+        uint32_t p1 = (i * 4U) << 21;  /* 4 cycles */
+        uint32_t p2 = (i * 6U) << 21;  /* Fifth (6 cycles) */
+        uint32_t p3 = (i * 8U) << 21;  /* Octave */
+        uint32_t p4 = (i * 9U) << 21;  /* 9th color */
+        uint32_t p5 = (i * 12U) << 21; /* 12th sheen */
+        int32_t sum = ((int32_t)fast_sine_q15(p1) * 90
+                     + (int32_t)fast_sine_q15(p2 + 0x20000000U) * 62
+                     + (int32_t)fast_sine_q15(p3 + 0x55000000U) * 48
+                     + (int32_t)fast_sine_q15(p4 + 0x91000000U) * 32
+                     + (int32_t)fast_sine_q15(p5 + 0xC3000000U) * 20) >> 8;
+        s_pad_table[i] = soft_clip_q15(sum);
+    }
+}
+
+/* ============================================================================
+ * 4. GLOBAL HARMONIC QUANTIZER (EXACT 6 SCALES MATCHING DESKTOP/AU)
+ * ============================================================================ */
+
+static const uint8_t k_scale_lydian[7]    = {0, 2, 4, 6, 7, 9, 11};
+static const uint8_t k_scale_dorian[7]    = {0, 2, 3, 5, 7, 9, 10};
+static const uint8_t k_scale_minpent[5]   = {0, 3, 5, 7, 10};
+static const uint8_t k_scale_hirajoshi[5] = {0, 2, 3, 7, 8};
+/* Just Intonation ratios in Q16 relative to C2 (65.41 Hz) */
+static const uint32_t k_just_q16[7] = {
+    65536U, 73728U, 81920U, 87381U, 98304U, 109227U, 122880U
+};
+
+uint32_t aether_midi_to_phase_inc(int32_t midi_q8) {
+    if (midi_q8 < 12 * 256) midi_q8 = 12 * 256;
+    if (midi_q8 > 115 * 256) midi_q8 = 115 * 256;
+    unsigned base = (unsigned)(midi_q8 >> 8);
+    unsigned frac = (unsigned)(midi_q8 & 255);
+    uint32_t a = s_midi_inc[base];
+    uint32_t b = s_midi_inc[base + 1U];
+    return a + (uint32_t)(((uint64_t)(b - a) * frac) >> 8);
+}
+
+uint8_t aether_quantize_y_to_midi(uint8_t y, uint8_t scale, int8_t oct_off, int8_t transpose) {
+    int32_t inv_y = 239 - (int32_t)y; /* 0 bottom -> 239 top */
+    if (inv_y < 0) inv_y = 0;
+    if (inv_y > 239) inv_y = 239;
+
+    const uint8_t *iv = k_scale_lydian;
+    unsigned count = 7;
+    int root = 36; /* C2 */
+
+    switch (scale) {
+        case AETHER_SCALE_C_LYDIAN:      iv = k_scale_lydian; count = 7; root = 36; break;
+        case AETHER_SCALE_D_DORIAN:      iv = k_scale_dorian; count = 7; root = 38; break;
+        case AETHER_SCALE_A_MIN_PENT:    iv = k_scale_minpent; count = 5; root = 33; break;
+        case AETHER_SCALE_FS_HIRAJOSHI:  iv = k_scale_hirajoshi; count = 5; root = 42; break;
+        default:                         iv = k_scale_lydian; count = 7; root = 36; break;
+    }
+
+    unsigned total = count * 4U; /* 4 octaves */
+    unsigned idx = ((unsigned)inv_y * total + 120U) / 240U;
+    if (idx > total) idx = total;
+    int oct = (int)(idx / count);
+    unsigned deg = idx % count;
+    int midi = root + oct * 12 + (int)iv[deg] + (int)oct_off * 12 + (int)transpose;
+    if (midi < 24) midi = 24;
+    if (midi > 108) midi = 108;
+    return (uint8_t)midi;
+}
+
+uint32_t aether_quantize_y_to_inc(uint8_t y, uint8_t scale, int8_t oct_off, int8_t transpose) {
+    if (scale == AETHER_SCALE_CONTINUOUS) {
+        int32_t inv_y = 239 - (int32_t)y;
+        /* 4 octaves continuous from C2 (36) to C6 (84) */
+        int32_t midi_q8 = (36 + oct_off * 12 + transpose) * 256 + (inv_y * 48 * 256) / 239;
+        return aether_midi_to_phase_inc(midi_q8);
+    }
+    if (scale == AETHER_SCALE_JUST_INTONATION) {
+        int32_t inv_y = 239 - (int32_t)y;
+        unsigned total = 28U;
+        unsigned idx = ((unsigned)inv_y * total + 120U) / 240U;
+        if (idx > total) idx = total;
+        int oct = (int)(idx / 7U) + (int)oct_off;
+        unsigned deg = idx % 7U;
+        /* C2 = MIDI 36, apply transpose in 12-TET on root then pure just ratio */
+        int root_midi = 36 + (int)transpose;
+        if (root_midi < 12) root_midi = 12;
+        if (root_midi > 72) root_midi = 72;
+        uint64_t inc = ((uint64_t)s_midi_inc[root_midi] * k_just_q16[deg]) >> 16;
+        if (oct > 0) inc <<= (unsigned)oct;
+        else if (oct < 0) inc >>= (unsigned)(-oct);
+        if (inc > 0x7FFFFFFFULL) inc = 0x7FFFFFFFULL;
+        return (uint32_t)inc;
+    }
+    uint8_t midi = aether_quantize_y_to_midi(y, scale, oct_off, transpose);
+    return s_midi_inc[midi];
+}
+
+static void pan_gains_from_x(uint8_t x, int16_t *out_l, int16_t *out_r) {
+    /* Linear-blended constant-power approximation in Q15 */
+    int32_t r = ((int32_t)x * 30000) / 239 + 1400;
+    int32_t l = 32800 - r;
+    *out_l = (int16_t)clamp_s32(l, 2000, 32767);
+    *out_r = (int16_t)clamp_s32(r, 2000, 32767);
+}
+
+/* ============================================================================
+ * 5. PRESETS & INITIALIZATION
+ * ============================================================================ */
+
+void aether_fm1_load_preset(uint8_t preset_id) {
+    if (preset_id >= AETHER_PRESET_COUNT) preset_id = 0;
+
+    /* Preserve master level & clear audio tails cleanly */
+    uint8_t saved_lvl = g_aether.master_level ? g_aether.master_level : 108U;
+    memset(&g_aether, 0, sizeof g_aether);
+    memset(s_fm_voices, 0, sizeof s_fm_voices);
+    memset(s_grains, 0, sizeof s_grains);
+
+    g_aether.preset_id = preset_id;
+    g_aether.master_level = saved_lvl;
+    g_aether.sim_playing = 1;
+    g_aether.prng_state = 19751978U + preset_id * 9973U;
+
+    g_aether.shimmer_mix = 165;
+    g_aether.shimmer_decay = 212;
+    g_aether.shimmer_amount = 160;
+    g_aether.shimmer_freeze = 0;
+
+    g_aether.frip_enabled = 1;
+    g_aether.frip_rec = 1;
+    g_aether.frip_decay = 224;       /* ~88% sound-on-sound */
+    g_aether.frip_mix = 162;
+    g_aether.frip_eco_send = 110;
+    g_aether.frip_loop_scale = 235;  /* near-full reel length */
+
+    if (preset_id == AETHER_PRESET_EVENING_STAR) {
+        g_aether.scale = AETHER_SCALE_C_LYDIAN;
+        g_aether.play_voice = AETHER_VOICE_ENO_FELT;
+        g_aether.gravity_q6 = 56;
+        g_aether.time_scale_q6 = 56;
+        g_aether.friction = 4;
+
+        g_aether.num_planets = 2;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 76 << 8, .y = 148 << 8, .radius = 12, .gravity_radius = 86,
+            .mass_q8 = 320, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 150, .fm_depth = 34, .cutoff = 56, .prox_cutoff_mod = 120,
+            .level = 155, .color565 = 0xFD20 /* amber */
+        };
+        g_aether.planets[1] = (aether_planet_t){
+            .x = 168 << 8, .y = 98 << 8, .radius = 10, .gravity_radius = 74,
+            .mass_q8 = 245, .polarity = 1, .octave_offset = 0, .osc2_semi = 12,
+            .sub_level = 90, .fm_depth = 20, .cutoff = 78, .prox_cutoff_mod = 110,
+            .level = 115, .color565 = 0x3DFD /* sky cyan */
+        };
+
+        g_aether.num_nebulas = 1;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 124 << 8, .y = 92 << 8, .radius = 44, .pad_kind = 2,
+            .density = 5, .pitch_shift = 0, .level = 175, .color565 = 0x845F /* indigo */
+        };
+
+        g_aether.num_resonators = 2;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 28 << 8, .y1 = 76 << 8, .x2 = 96 << 8, .y2 = 46 << 8,
+            .harmonicity_q4 = 16, .mod_index = 68, .release_sec_q4 = 96,
+            .level = 195, .octave_offset = 0, .color565 = 0x07FF /* cyan */
+        };
+        g_aether.resonators[1] = (aether_resonator_t){
+            .x1 = 142 << 8, .y1 = 190 << 8, .x2 = 212 << 8, .y2 = 138 << 8,
+            .harmonicity_q4 = 44, .mod_index = 96, .release_sec_q4 = 108,
+            .level = 185, .octave_offset = 0, .color565 = 0xA45F /* violet */
+        };
+
+        g_aether.num_particles = 3;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 58 * 256, .y = 104 * 256, .vx = 38 * 256, .vy = -24 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 78,
+            .active = 1, .color565 = 0xFFE8
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 148 * 256, .y = 166 * 256, .vx = -42 * 256, .vy = -18 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 1, .level = 64,
+            .active = 1, .color565 = 0xBFFF
+        };
+        g_aether.particles[2] = (aether_particle_t){
+            .x = 178 * 256, .y = 64 * 256, .vx = -28 * 256, .vy = 34 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 60,
+            .active = 1, .color565 = 0xF5FF
+        };
+    } else if (preset_id == AETHER_PRESET_HIRAJOSHI) {
+        g_aether.scale = AETHER_SCALE_FS_HIRAJOSHI;
+        g_aether.play_voice = AETHER_VOICE_GLASS_HARP;
+        g_aether.gravity_q6 = 74;
+        g_aether.time_scale_q6 = 64;
+        g_aether.friction = 3;
+
+        g_aether.num_planets = 1;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 120 << 8, .y = 128 << 8, .radius = 13, .gravity_radius = 104,
+            .mass_q8 = 390, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 140, .fm_depth = 42, .cutoff = 52, .prox_cutoff_mod = 135,
+            .level = 160, .color565 = 0xC43F
+        };
+
+        g_aether.num_nebulas = 1;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 64 << 8, .y = 124 << 8, .radius = 40, .pad_kind = 1,
+            .density = 6, .pitch_shift = 0, .level = 165, .color565 = 0x2EB7
+        };
+
+        g_aether.num_resonators = 3;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 72 << 8, .y1 = 52 << 8, .x2 = 172 << 8, .y2 = 48 << 8,
+            .harmonicity_q4 = 56, .mod_index = 120, .release_sec_q4 = 110,
+            .level = 190, .octave_offset = 0, .color565 = 0x07FF
+        };
+        g_aether.resonators[1] = (aether_resonator_t){
+            .x1 = 186 << 8, .y1 = 80 << 8, .x2 = 198 << 8, .y2 = 172 << 8,
+            .harmonicity_q4 = 24, .mod_index = 84, .release_sec_q4 = 90,
+            .level = 185, .octave_offset = 0, .color565 = 0xFD20
+        };
+        g_aether.resonators[2] = (aether_resonator_t){
+            .x1 = 54 << 8, .y1 = 192 << 8, .x2 = 156 << 8, .y2 = 200 << 8,
+            .harmonicity_q4 = 38, .mod_index = 135, .release_sec_q4 = 128,
+            .level = 175, .octave_offset = -1, .color565 = 0x36B3
+        };
+
+        g_aether.num_particles = 3;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 74 << 8, .y = 88 << 8, .vx = 52 << 8, .vy = 20 << 8,
+            .radius = 3, .voice_enabled = 0, .level = 60, .active = 1, .color565 = 0xFFE8
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 158 * 256, .y = 148 * 256, .vx = -44 * 256, .vy = -48 * 256,
+            .radius = 3, .voice_enabled = 1, .level = 62, .active = 1, .color565 = 0xBFFF
+        };
+        g_aether.particles[2] = (aether_particle_t){
+            .x = 112 << 8, .y = 66 << 8, .vx = 36 << 8, .vy = 42 << 8,
+            .radius = 3, .voice_enabled = 0, .level = 60, .active = 1, .color565 = 0xA7F3
+        };
+    } else {
+        /* JUST INTONATION DRIFT */
+        g_aether.scale = AETHER_SCALE_JUST_INTONATION;
+        g_aether.play_voice = AETHER_VOICE_FRIPP_SUSTAIN;
+        g_aether.gravity_q6 = 48;
+        g_aether.time_scale_q6 = 50;
+        g_aether.friction = 2;
+        g_aether.frip_reverse = 1;
+        g_aether.frip_decay = 232;
+
+        g_aether.num_planets = 1;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 92 << 8, .y = 136 << 8, .radius = 12, .gravity_radius = 96,
+            .mass_q8 = 270, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 165, .fm_depth = 24, .cutoff = 50, .prox_cutoff_mod = 120,
+            .level = 160, .color565 = 0x3DFD
+        };
+
+        g_aether.num_nebulas = 2;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 88 << 8, .y = 78 << 8, .radius = 44, .pad_kind = 2,
+            .density = 5, .pitch_shift = 0, .level = 175, .color565 = 0xC43F
+        };
+        g_aether.nebulas[1] = (aether_nebula_t){
+            .x = 166 << 8, .y = 142 << 8, .radius = 42, .pad_kind = 0,
+            .density = 4, .pitch_shift = -12, .level = 165, .color565 = 0x845F
+        };
+
+        g_aether.num_resonators = 1;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 124 << 8, .y1 = 56 << 8, .x2 = 202 << 8, .y2 = 84 << 8,
+            .harmonicity_q4 = 32, .mod_index = 54, .release_sec_q4 = 140,
+            .level = 185, .octave_offset = 0, .color565 = 0x36B3
+        };
+
+        g_aether.num_particles = 2;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 58 << 8, .y = 82 << 8, .vx = 30 << 8, .vy = 18 << 8,
+            .radius = 3, .voice_enabled = 1, .level = 74, .active = 1, .color565 = 0xFFE8
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 174 * 256, .y = 104 * 256, .vx = -26 * 256, .vy = 20 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 1, .level = 64,
+            .active = 1, .color565 = 0xBFFF
+        };
+    }
+
+    /* Seed initial trail coordinates cleanly */
+    for (unsigned i = 0; i < g_aether.num_particles; ++i) {
+        uint8_t px = (uint8_t)(g_aether.particles[i].x >> 8);
+        uint8_t py = (uint8_t)(g_aether.particles[i].y >> 8);
+        for (unsigned k = 0; k < AETHER_TRAIL_LEN; ++k) {
+            g_aether.particles[i].trail_x[k] = px;
+            g_aether.particles[i].trail_y[k] = py;
+        }
+    }
+}
+
+void aether_fm1_init(void) {
+    init_tables();
+    memset(s_tape_l, 0xFF, sizeof s_tape_l); /* 0xFF = u-law silence (0) */
+    memset(s_tape_r, 0xFF, sizeof s_tape_r);
+    memset(s_fdn0, 0, sizeof s_fdn0);
+    memset(s_fdn1, 0, sizeof s_fdn1);
+    memset(s_fdn2, 0, sizeof s_fdn2);
+    memset(s_fdn3, 0, sizeof s_fdn3);
+    memset(s_fdn_pos, 0, sizeof s_fdn_pos);
+    memset(s_fdn_lp, 0, sizeof s_fdn_lp);
+    s_cmd_w = s_cmd_r = 0;
+    aether_fm1_load_preset(AETHER_PRESET_EVENING_STAR);
+}
+
+/* ============================================================================
+ * 6. VOICE TRIGGERING & LIVE PERFORM ACTIONS (CONTROL TASK)
+ * ============================================================================ */
+
+static void queue_fm_voice(const aether_fm_voice_t *v) {
+    aether_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    cmd.type = 1;
+    cmd.fm = *v;
+    push_cmd(&cmd);
+}
+
+static void queue_grain(const aether_grain_t *g) {
+    aether_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    cmd.type = 2;
+    cmd.gr = *g;
+    push_cmd(&cmd);
+}
+
+static void trigger_resonator_voice(const aether_resonator_t *r, uint8_t hit_x, uint8_t hit_y, uint8_t vel) {
+    if (r->muted) return;
+    aether_fm_voice_t v;
+    memset(&v, 0, sizeof v);
+    v.active = 1;
+    v.voice_kind = 0;
+    v.inc_c = aether_quantize_y_to_inc(hit_y, g_aether.scale, r->octave_offset, g_aether.transpose_semi);
+    v.inc_m = (uint32_t)(((uint64_t)v.inc_c * r->harmonicity_q4) >> 4);
+    v.attack_step = (int32_t)(8388607 / 350); /* ~8ms crisp harp/bell attack */
+    /* Decay multiplier per 16 samples -> release_sec_q4 (0.5..10s) */
+    uint32_t rel_blocks = (uint32_t)r->release_sec_q4 * 170U;
+    if (rel_blocks < 200U) rel_blocks = 200U;
+    uint32_t dec = 32768U - (32768U * 6U) / rel_blocks;
+    if (dec < 32000U) dec = 32000U;
+    if (dec > 32764U) dec = 32764U;
+    v.decay_mul = (uint16_t)dec;
+    v.mod_env_q15 = ((int32_t)r->mod_index * (int32_t)(64 + ((vel * 191) >> 8))) >> 2;
+    v.mod_decay_mul = 32680;
+    v.lp_alpha = (uint16_t)(8000 + ((uint32_t)vel * 18000U) / 255U);
+    pan_gains_from_x(hit_x, &v.pan_l, &v.pan_r);
+    /* Scale pan by level & velocity */
+    int32_t scale = ((int32_t)r->level * (int32_t)(70 + ((vel * 185) >> 8))) >> 9;
+    v.pan_l = (int16_t)((v.pan_l * scale) >> 7);
+    v.pan_r = (int16_t)((v.pan_r * scale) >> 7);
+    v.shimmer_send = 210;
+    v.tape_send = g_aether.frip_eco_send;
+    queue_fm_voice(&v);
+}
+
+void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_particle) {
+    int m = (int)midi_note + (int)g_aether.transpose_semi + (int)g_aether.octave_shift * 12;
+    if (m < 24) m = 24;
+    if (m > 108) m = 108;
+
+    uint8_t norm_y = (uint8_t)clamp_s32(230 - ((m - 36) * 210) / 48, 22, 222);
+    uint8_t norm_x = (uint8_t)clamp_s32(24 + ((m - 36) * 192) / 48, 20, 220);
+
+    aether_fm_voice_t v;
+    memset(&v, 0, sizeof v);
+    v.active = 1;
+    v.inc_c = s_midi_inc[m];
+
+    uint8_t pv = g_aether.play_voice;
+    if (pv == AETHER_VOICE_FRIPP_SUSTAIN) {
+        v.voice_kind = 2;
+        v.is_vibrato = 1;
+        v.inc_m = 467200U; /* ~4.8 Hz expressive vibrato */
+        v.inc_o = v.inc_c + (v.inc_c >> 8);
+        v.attack_step = 8388607 / 14000; /* ~0.32s singing bow attack */
+        v.decay_mul = 32756;             /* ~6s infinite sustain feel */
+        v.mod_env_q15 = 180;
+        v.mod_decay_mul = 32767;
+        v.lp_alpha = 6800;
+    } else if (pv == AETHER_VOICE_WARM_CHOIR) {
+        v.voice_kind = 4;
+        v.inc_m = v.inc_c * 2U;
+        v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1); /* warm fifth */
+        v.attack_step = 8388607 / 28000; /* ~0.65s choir swell */
+        v.decay_mul = 32758;
+        v.mod_env_q15 = 800;
+        v.mod_decay_mul = 32710;
+        v.lp_alpha = 5200;
+    } else if (pv == AETHER_VOICE_GLASS_HARP) {
+        v.voice_kind = 3;
+        v.inc_m = (uint32_t)(((uint64_t)v.inc_c * 44U) >> 4); /* 2.75 bell/glass */
+        v.inc_o = v.inc_c * 2U;
+        v.attack_step = 8388607 / 280;
+        v.decay_mul = 32746;
+        v.mod_env_q15 = 6400;
+        v.mod_decay_mul = 32660;
+        v.lp_alpha = 18000;
+    } else {
+        /* ENO FELT PIANO */
+        v.voice_kind = 1;
+        v.inc_m = v.inc_c * 2U;
+        v.inc_o = v.inc_c * 2U;
+        v.attack_step = 8388607 / 550;   /* soft felt hammer */
+        v.decay_mul = 32748;
+        v.mod_env_q15 = 2400;
+        v.mod_decay_mul = 32580;
+        v.lp_alpha = 7400;
+    }
+
+    int32_t vel_scale = 48 + ((int32_t)velocity * 80) / 127;
+    pan_gains_from_x(norm_x, &v.pan_l, &v.pan_r);
+    v.pan_l = (int16_t)((v.pan_l * vel_scale) >> 7);
+    v.pan_r = (int16_t)((v.pan_r * vel_scale) >> 7);
+    v.shimmer_send = 225;
+    v.tape_send = 245;
+    queue_fm_voice(&v);
+
+    /* Optional Evening Star reverse-bloom echo! */
+    if (g_aether.frip_reverse) {
+        aether_fm_voice_t rev;
+        memset(&rev, 0, sizeof rev);
+        rev.active = 1;
+        rev.voice_kind = 5;
+        rev.delay_blocks = 160; /* ~0.46s delayed backwards bloom */
+        rev.inc_c = v.inc_c * 2U;
+        rev.attack_step = 8388607 / 42000; /* ~0.95s slow backwards swell */
+        rev.decay_mul = 31000;             /* crisp backwards cutoff */
+        rev.lp_alpha = 11000;
+        rev.pan_l = (int16_t)(v.pan_r >> 1);
+        rev.pan_r = (int16_t)(v.pan_l >> 1);
+        rev.shimmer_send = 240;
+        rev.tape_send = 240;
+        queue_fm_voice(&rev);
+    }
+
+    push_burst(0, norm_x, norm_y, 0x07E0);
+    imprint_tape_bead(0xFD20);
+
+    if (spawn_particle) {
+        unsigned slot = g_aether.num_particles;
+        if (slot >= AETHER_MAX_PARTICLES) {
+            slot = (unsigned)(next_prng() % AETHER_MAX_PARTICLES);
+        } else {
+            g_aether.num_particles++;
+        }
+        aether_particle_t *pt = &g_aether.particles[slot];
+        memset(pt, 0, sizeof *pt);
+        pt->active = 1;
+        pt->x = (int32_t)norm_x << 8;
+        pt->y = (int32_t)norm_y << 8;
+        int32_t r1 = (int32_t)(next_prng() & 63U) - 32;
+        pt->vx = (norm_x < 120 ? 34 : -34) * 256;
+        pt->vy = (r1 - 14) * 256;
+        pt->radius = 3;
+        pt->voice_enabled = 0; /* played note already sounds; particle excites strings & nebulas */
+        pt->level = 64;
+        pt->color565 = 0xBFFF;
+        for (unsigned k = 0; k < AETHER_TRAIL_LEN; ++k) {
+            pt->trail_x[k] = norm_x;
+            pt->trail_y[k] = norm_y;
+        }
+    }
+}
+
+void aether_fm1_play_key(uint8_t key_index_0_26) {
+    /* Map the 27 physical FM-1 keys cleanly into quantized scale degrees! */
+    uint8_t y = (uint8_t)clamp_s32(226 - ((int32_t)key_index_0_26 * 196) / 26, 20, 226);
+    uint8_t midi = aether_quantize_y_to_midi(y, g_aether.scale, 0, 0);
+    aether_fm1_note_on(midi, 104, 1);
+}
+
+void aether_fm1_kinetic_pulse(void) {
+    for (unsigned i = 0; i < g_aether.num_particles; ++i) {
+        aether_particle_t *pt = &g_aether.particles[i];
+        int32_t dx = (pt->x >> 8) - 120;
+        int32_t dy = (pt->y >> 8) - 120;
+        uint32_t len = isqrt32((uint32_t)(dx * dx + dy * dy));
+        if (len < 4U) len = 4U;
+        pt->vx += ((-dy * 42) / (int32_t)len + (dx * 16) / (int32_t)len) * 256;
+        pt->vy += ((dx * 42) / (int32_t)len + (dy * 16) / (int32_t)len) * 256;
+        push_burst(0, (uint8_t)(pt->x >> 8), (uint8_t)(pt->y >> 8), 0xFD20);
+    }
+}
+
+void aether_fm1_wipe_tape(void) {
+    g_aether.frip_wipe_blocks = 80;
+    for (unsigned i = 0; i < AETHER_TAPE_BEADS; ++i) g_aether.tape_beads[i].active = 0;
+    aether_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    cmd.type = 3;
+    push_cmd(&cmd);
+}
+
+void aether_fm1_cycle_chord(int delta) {
+    static const int8_t chords[6] = {0, 2, 4, 5, 7, 9};
+    int cur_idx = 0;
+    for (int i = 0; i < 6; ++i) {
+        if (chords[i] == g_aether.transpose_semi) { cur_idx = i; break; }
+    }
+    cur_idx = (cur_idx + delta) % 6;
+    if (cur_idx < 0) cur_idx += 6;
+    g_aether.transpose_semi = chords[cur_idx];
+}
+
+void aether_fm1_nudge_planet(uint8_t planet_idx, int dx, int dy) {
+    if (planet_idx >= g_aether.num_planets) return;
+    int32_t nx = (g_aether.planets[planet_idx].x >> 8) + dx;
+    int32_t ny = (g_aether.planets[planet_idx].y >> 8) + dy;
+    g_aether.planets[planet_idx].x = clamp_s32(nx, 24, 216) << 8;
+    g_aether.planets[planet_idx].y = clamp_s32(ny, 30, 210) << 8;
+}
+
+void aether_fm1_rotate_resonator(uint8_t res_idx, int delta) {
+    if (res_idx >= g_aether.num_resonators) return;
+    aether_resonator_t *r = &g_aether.resonators[res_idx];
+    int32_t ny1 = (r->y1 >> 8) + delta * 3;
+    int32_t ny2 = (r->y2 >> 8) - delta * 3;
+    r->y1 = clamp_s32(ny1, 30, 216) << 8;
+    r->y2 = clamp_s32(ny2, 30, 216) << 8;
+}
+
+/* ============================================================================
+ * 7. 30 Hz DETERMINISTIC 2D PHYSICS (RUNS ON CONTROL TASK — ZERO IRQ LOAD!)
+ * ============================================================================ */
+
+void aether_fm1_physics_step(void) {
+    g_aether.sim_ticks++;
+
+    /* Update visual playhead angles & fade bursts/beads */
+    uint32_t eff_len_l = (AETHER_TAPE_L_LEN * (uint32_t)g_aether.frip_loop_scale) >> 8;
+    uint32_t eff_len_r = (AETHER_TAPE_R_LEN * (uint32_t)g_aether.frip_loop_scale) >> 8;
+    if (eff_len_l < 1024U) eff_len_l = 1024U;
+    if (eff_len_r < 1024U) eff_len_r = 1024U;
+    g_aether.tape_head_l = (uint8_t)(((s_tape_pos_l % eff_len_l) * 255U) / eff_len_l);
+    g_aether.tape_head_r = (uint8_t)(((s_tape_pos_r % eff_len_r) * 255U) / eff_len_r);
+
+    for (unsigned i = 0; i < AETHER_BURST_MAX; ++i) {
+        if (g_aether.bursts[i].active) {
+            if (++g_aether.bursts[i].age >= 20U) g_aether.bursts[i].active = 0;
+        }
+    }
+    uint8_t bead_fade = (uint8_t)clamp_s32((256 - g_aether.frip_decay) >> 4, 1, 8);
+    for (unsigned i = 0; i < AETHER_TAPE_BEADS; ++i) {
+        if (g_aether.tape_beads[i].active) {
+            if (g_aether.tape_beads[i].alpha <= bead_fade) g_aether.tape_beads[i].active = 0;
+            else g_aether.tape_beads[i].alpha = (uint8_t)(g_aether.tape_beads[i].alpha - bead_fade);
+        }
+    }
+
+    if (!g_aether.sim_playing) return;
+
+    /* Decay resonator vibration, cooldowns, nebula energy & planet proximity */
+    for (unsigned i = 0; i < g_aether.num_resonators; ++i) {
+        aether_resonator_t *r = &g_aether.resonators[i];
+        r->vibration = (uint8_t)((r->vibration * 224U) >> 8);
+        r->vib_phase = (uint8_t)(r->vib_phase + 38U);
+        for (unsigned j = 0; j < AETHER_MAX_PARTICLES; ++j) {
+            if (r->cooldown[j]) r->cooldown[j]--;
+        }
+    }
+    for (unsigned i = 0; i < g_aether.num_nebulas; ++i) {
+        g_aether.nebulas[i].energy = (uint8_t)((g_aether.nebulas[i].energy * 218U) >> 8);
+    }
+    for (unsigned i = 0; i < g_aether.num_planets; ++i) {
+        g_aether.planets[i].proximity = 0;
+    }
+
+    /* Effective dt scaled by time_scale_q6 (base 1/30 s) */
+    int32_t dt_q8 = (g_aether.time_scale_q6 * 256) / (64 * 30); /* Q8 seconds (~8.5 @ 1.0x) */
+    if (dt_q8 < 1) dt_q8 = 1;
+    int32_t drag_q8 = 256 - ((int32_t)g_aether.friction >> 2);
+    if (drag_q8 < 220) drag_q8 = 220;
+
+    for (unsigned pi = 0; pi < g_aether.num_particles; ++pi) {
+        aether_particle_t *pt = &g_aether.particles[pi];
+        if (!pt->active) continue;
+
+        int32_t px = pt->x >> 8;
+        int32_t py = pt->y >> 8;
+        int32_t ax = 0, ay = 0;
+
+        /* 1. Gravity from Drone Planets */
+        for (unsigned j = 0; j < g_aether.num_planets; ++j) {
+            aether_planet_t *pl = &g_aether.planets[j];
+            int32_t dx = (pl->x >> 8) - px;
+            int32_t dy = (pl->y >> 8) - py;
+            int32_t dist_sq = dx * dx + dy * dy;
+            uint32_t dist = isqrt32((uint32_t)dist_sq);
+            if (dist < pl->gravity_radius && dist > 1U) {
+                uint32_t prox = ((pl->gravity_radius - dist) * 230U) / pl->gravity_radius;
+                uint32_t psum = (uint32_t)pl->proximity + prox;
+                pl->proximity = (uint8_t)(psum > 255U ? 255U : psum);
+
+                int32_t f_num = ((int32_t)g_aether.gravity_q6 * (int32_t)pl->mass_q8 * (int32_t)pl->polarity) >> 5;
+                int32_t f_mag = (f_num * 96) / (dist_sq + 120);
+                ax += (dx * f_mag) / (int32_t)dist;
+                ay += (dy * f_mag) / (int32_t)dist;
+            }
+        }
+
+        /* Symplectic Euler integration */
+        pt->vx = (((pt->vx + ((ax * dt_q8) >> 1)) * drag_q8) >> 8);
+        pt->vy = (((pt->vy + ((ay * dt_q8) >> 1)) * drag_q8) >> 8);
+
+        /* Speed clamp (<= 115 px/s in 240x240 space) */
+        int32_t svx = pt->vx >> 8, svy = pt->vy >> 8;
+        uint32_t spd = isqrt32((uint32_t)(svx * svx + svy * svy));
+        if (spd > 115U) {
+            pt->vx = (pt->vx * 115) / (int32_t)spd;
+            pt->vy = (pt->vy * 115) / (int32_t)spd;
+            spd = 115U;
+        }
+        pt->speed_norm = (uint8_t)((spd * 255U) / 115U);
+
+        int32_t prev_x = px, prev_y = py;
+        pt->x += (pt->vx * dt_q8) >> 8;
+        pt->y += (pt->vy * dt_q8) >> 8;
+
+        /* Wall bounce inside 240x240 frame (leave 18px top/bottom HUD margin) */
+        if (pt->x < (6 << 8)) { pt->x = 6 << 8; pt->vx = (pt->vx < 0 ? -pt->vx : pt->vx); }
+        else if (pt->x > (233 << 8)) { pt->x = 233 << 8; pt->vx = -(pt->vx > 0 ? pt->vx : -pt->vx); }
+        if (pt->y < (22 << 8)) { pt->y = 22 << 8; pt->vy = (pt->vy < 0 ? -pt->vy : pt->vy); }
+        else if (pt->y > (220 << 8)) { pt->y = 220 << 8; pt->vy = -(pt->vy > 0 ? pt->vy : -pt->vy); }
+
+        px = pt->x >> 8;
+        py = pt->y >> 8;
+
+        /* 2. Resonator Line Collisions */
+        for (unsigned ri = 0; ri < g_aether.num_resonators; ++ri) {
+            aether_resonator_t *r = &g_aether.resonators[ri];
+            int32_t ax1 = r->x1 >> 8, ay1 = r->y1 >> 8;
+            int32_t bx2 = r->x2 >> 8, by2 = r->y2 >> 8;
+            int32_t ldx = bx2 - ax1, ldy = by2 - ay1;
+            int32_t len_sq = ldx * ldx + ldy * ldy;
+            if (len_sq < 16) continue;
+
+            int32_t t_q8 = clamp_s32((((px - ax1) * ldx + (py - ay1) * ldy) * 256) / len_sq, 0, 256);
+            int32_t cx = ax1 + ((t_q8 * ldx) >> 8);
+            int32_t cy = ay1 + ((t_q8 * ldy) >> 8);
+            int32_t ddx = px - cx, ddy = py - cy;
+
+            if (ddx * ddx + ddy * ddy <= 36) { /* 6px collision radius */
+                uint32_t llen = isqrt32((uint32_t)len_sq);
+                if (llen < 1U) llen = 1U;
+                /* Normal vector in Q8 */
+                int32_t nx = (-ldy * 256) / (int32_t)llen;
+                int32_t ny = (ldx * 256) / (int32_t)llen;
+                if ((prev_x - cx) * nx + (prev_y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+
+                int32_t vn = ((pt->vx >> 8) * nx + (pt->vy >> 8) * ny) >> 8;
+                if (vn < 0) {
+                    pt->vx -= (2 * vn * nx);
+                    pt->vy -= (2 * vn * ny);
+                    pt->x = (cx << 8) + nx * 6;
+                    pt->y = (cy << 8) + ny * 6;
+
+                    if (r->cooldown[pi] == 0) {
+                        r->cooldown[pi] = 4; /* ~130ms anti-chatter */
+                        uint8_t vel = (uint8_t)clamp_s32((-vn) * 4, 35, 255);
+                        if (vel > r->vibration) r->vibration = vel;
+                        r->last_hit_t = (uint8_t)(t_q8 > 255 ? 255 : t_q8);
+                        trigger_resonator_voice(r, (uint8_t)clamp_s32(cx, 0, 239), (uint8_t)clamp_s32(cy, 0, 239), vel);
+                        push_burst(0, (uint8_t)clamp_s32(cx, 0, 239), (uint8_t)clamp_s32(cy, 0, 239), r->color565);
+                        imprint_tape_bead(r->color565);
+                    }
+                }
+            }
+        }
+
+        /* 3. Granular Nebula Cloud Triggers */
+        for (unsigned ni = 0; ni < g_aether.num_nebulas; ++ni) {
+            aether_nebula_t *neb = &g_aether.nebulas[ni];
+            int32_t ndx = px - (neb->x >> 8);
+            int32_t ndy = py - (neb->y >> 8);
+            uint32_t ndist = isqrt32((uint32_t)(ndx * ndx + ndy * ndy));
+            if (ndist <= neb->radius) {
+                uint8_t pres = (uint8_t)clamp_s32(((int32_t)(neb->radius - ndist) * 255) / (int32_t)neb->radius, 40, 255);
+                if (pres > neb->energy) neb->energy = pres;
+                if (!neb->muted) {
+                    uint16_t step_acc = (uint16_t)(neb->density * (16U + (pt->speed_norm >> 3)));
+                    neb->grain_acc[pi] = (uint16_t)(neb->grain_acc[pi] + step_acc);
+                    if (neb->grain_acc[pi] >= 480U) {
+                        neb->grain_acc[pi] -= 480U;
+                        aether_grain_t gr;
+                        memset(&gr, 0, sizeof gr);
+                        gr.active = 1;
+                        gr.pad_kind = neb->pad_kind;
+                        uint32_t rel_x = (uint32_t)clamp_s32(((ndx + (int32_t)neb->radius) * 1024) / (int32_t)(neb->radius * 2U), 0, 2000);
+                        gr.read_pos_q12 = ((rel_x + (next_prng() & 127U)) % AETHER_PAD_LEN) << 12;
+                        /* Pitch ratio from particle Y relative to C4 (s_midi_inc[60]) */
+                        uint32_t inc = aether_quantize_y_to_inc((uint8_t)clamp_s32(py, 0, 239), g_aether.scale, 0, g_aether.transpose_semi);
+                        uint32_t ref = s_midi_inc[60];
+                        uint32_t rate_q12 = (uint32_t)(((uint64_t)inc << 12) / (ref ? ref : 1U));
+                        if (neb->pitch_shift <= -12) rate_q12 >>= 1;
+                        else if (neb->pitch_shift >= 12) rate_q12 <<= 1;
+                        gr.rate_q12 = (uint32_t)clamp_s32((int32_t)rate_q12, 1024, 16384);
+                        gr.dur_samples = 14000; /* ~317ms lush overlapping grain */
+                        pan_gains_from_x((uint8_t)clamp_s32(px, 0, 239), &gr.pan_l, &gr.pan_r);
+                        gr.gain = (uint8_t)(((uint32_t)neb->level * pres) >> 9);
+                        queue_grain(&gr);
+                        push_burst(1, (uint8_t)clamp_s32(px, 0, 239), (uint8_t)clamp_s32(py, 0, 239), neb->color565);
+                    }
+                }
+            }
+        }
+
+        /* Update particle DSP pitch & pan targets (100% lock-free word writes) */
+        pt->phase_inc = aether_quantize_y_to_inc((uint8_t)clamp_s32(py, 0, 239), g_aether.scale, pt->octave_offset, g_aether.transpose_semi);
+        pan_gains_from_x((uint8_t)clamp_s32(px, 0, 239), &pt->pan_l, &pt->pan_r);
+
+        /* Append visual trail point */
+        pt->trail_head = (uint8_t)((pt->trail_head + 1U) % AETHER_TRAIL_LEN);
+        pt->trail_x[pt->trail_head] = (uint8_t)clamp_s32(px, 0, 239);
+        pt->trail_y[pt->trail_head] = (uint8_t)clamp_s32(py, 0, 239);
+    }
+
+    /* Update Drone Planet DSP targets from Y position, scale, chord transpose & particle proximity */
+    for (unsigned j = 0; j < g_aether.num_planets; ++j) {
+        aether_planet_t *pl = &g_aether.planets[j];
+        uint8_t py = (uint8_t)clamp_s32(pl->y >> 8, 0, 239);
+        uint8_t px = (uint8_t)clamp_s32(pl->x >> 8, 0, 239);
+        uint32_t inc1 = aether_quantize_y_to_inc(py, g_aether.scale, pl->octave_offset, g_aether.transpose_semi);
+        pl->phase_inc = inc1;
+        /* Osc2 interval (e.g. +7 fifth = 1.498x, +12 octave = 2.0x) + subtle warm detune */
+        uint32_t inc2 = (pl->osc2_semi == 12) ? (inc1 * 2U)
+                      : (pl->osc2_semi == 7)  ? (uint32_t)(((uint64_t)inc1 * 98193ULL) >> 16)
+                                              : inc1;
+        pl->phase_inc2 = inc2 + (inc2 >> 9); /* +3.5 cents lush analog chorus */
+        pan_gains_from_x(px, &pl->pan_l, &pl->pan_r);
+
+        uint32_t cut = (uint32_t)pl->cutoff + (((uint32_t)pl->proximity * pl->prox_cutoff_mod) >> 8);
+        if (cut > 255U) cut = 255U;
+        /* Map 0..255 -> 1-pole LP alpha Q15 (700..18000) */
+        pl->eff_alpha = (uint16_t)(700U + cut * 68U);
+        uint32_t fmd = (uint32_t)pl->fm_depth + (pl->proximity >> 1);
+        pl->eff_fm_shift = (uint16_t)(fmd > 255U ? 255U : fmd);
+    }
+}
+
+/* ============================================================================
+ * 8. REAL-TIME FIXED-POINT AUDIO ENGINE (FM1_AUDIO_CODE IN SRAM, 128 FRAMES)
+ * ============================================================================ */
+
+FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
+    if (!output_q23 || frames != FM1_BLOCK_FRAMES) return;
+
+    /* 1. Drain control->audio command queue (lock-free, bounded <= 8 commands/block) */
+    unsigned drained = 0;
+    while (s_cmd_r != s_cmd_w && drained < 8U) {
+        const aether_cmd_t *cmd = &s_cmd_q[s_cmd_r];
+        if (cmd->type == 1) {
+            /* Spawn FM voice into free or oldest slot */
+            unsigned slot = 0;
+            uint32_t oldest = 0;
+            for (unsigned i = 0; i < AETHER_MAX_FM_VOICES; ++i) {
+                if (!s_fm_voices[i].active) { slot = i; break; }
+                if (s_fm_voices[i].age_blocks >= oldest) { oldest = s_fm_voices[i].age_blocks; slot = i; }
+            }
+            s_fm_voices[slot] = cmd->fm;
+        } else if (cmd->type == 2) {
+            unsigned slot = 0;
+            uint16_t oldest = 0;
+            for (unsigned i = 0; i < AETHER_MAX_GRAINS; ++i) {
+                if (!s_grains[i].active) { slot = i; break; }
+                if (s_grains[i].age_samples >= oldest) { oldest = s_grains[i].age_samples; slot = i; }
+            }
+            s_grains[slot] = cmd->gr;
+        } else if (cmd->type == 3) {
+            /* Zero libc calls inside SRAM audio IRQ */
+            for (unsigned i = 0; i < AETHER_TAPE_L_LEN; ++i) s_tape_l[i] = 0xFFU;
+            for (unsigned i = 0; i < AETHER_TAPE_R_LEN; ++i) s_tape_r[i] = 0xFFU;
+            s_tape_prev_l = s_tape_cur_l = s_tape_prev_r = s_tape_cur_r = 0;
+        }
+        s_cmd_r = (uint8_t)((s_cmd_r + 1U) % AETHER_CMD_Q_LEN);
+        ++drained;
+    }
+
+    if (g_aether.frip_wipe_blocks) g_aether.frip_wipe_blocks--;
+
+    /* Pre-calculate per-block Frippertronics & Shimmer constants */
+    const uint32_t eff_len_l = (AETHER_TAPE_L_LEN * (uint32_t)g_aether.frip_loop_scale) >> 8;
+    const uint32_t eff_len_r = (AETHER_TAPE_R_LEN * (uint32_t)g_aether.frip_loop_scale) >> 8;
+    const uint32_t safe_len_l = eff_len_l < 1024U ? 1024U : eff_len_l;
+    const uint32_t safe_len_r = eff_len_r < 1024U ? 1024U : eff_len_r;
+    const uint8_t dec_lim_l = g_aether.frip_half_speed ? 16U : 8U;
+    const uint8_t dec_lim_r = g_aether.frip_half_speed ? 20U : 10U;
+    const int32_t inv_dec_l_q8 = g_aether.frip_half_speed ? 16 : 32;  /* 256 / 16 or 256 / 8 */
+    const int32_t inv_dec_r_q8 = g_aether.frip_half_speed ? 13 : 26;  /* ~256 / 20 or ~256 / 10 */
+    const int32_t tape_fb_q8 = (g_aether.frip_enabled && !g_aether.frip_wipe_blocks) ? (int32_t)g_aether.frip_decay : 0;
+    const int32_t tape_mix_q8 = (g_aether.frip_enabled && !g_aether.frip_wipe_blocks) ? (int32_t)g_aether.frip_mix : 0;
+    const uint8_t tape_rec = g_aether.frip_enabled && g_aether.frip_rec && !g_aether.frip_wipe_blocks;
+
+    const int32_t shim_fb_q15 = g_aether.shimmer_freeze
+        ? 32690 /* infinite ambient chord hold */
+        : (20000 + (((int32_t)g_aether.shimmer_decay * 11600) >> 8));
+    const int32_t shim_in_shift = g_aether.shimmer_freeze ? 5 : 2;
+    const int32_t shim_mix_q8 = (int32_t)g_aether.shimmer_mix;
+    const int32_t shim_amt_q8 = (int32_t)g_aether.shimmer_amount;
+    const int32_t master_q7 = (int32_t)g_aether.master_level;
+
+    /* Count active voices & advance block age */
+    uint8_t active_v = 0, active_g = 0;
+    for (unsigned i = 0; i < AETHER_MAX_FM_VOICES; ++i) {
+        if (s_fm_voices[i].active) {
+            s_fm_voices[i].age_blocks++;
+            if (s_fm_voices[i].delay_blocks) s_fm_voices[i].delay_blocks--;
+            active_v++;
+        }
+    }
+    for (unsigned i = 0; i < AETHER_MAX_GRAINS; ++i) {
+        if (s_grains[i].active) active_g++;
+    }
+    g_aether.active_voices = active_v;
+    g_aether.active_grains = active_g;
+
+    int32_t block_peak = 0;
+
+    /* 2. Inner 128-frame fixed-point DSP loop (ZERO float, ZERO division, ZERO malloc!) */
+    for (unsigned n = 0; n < frames; ++n) {
+        int32_t dry_l = 0, dry_r = 0;
+        int32_t shim_in_l = 0, shim_in_r = 0;
+        int32_t tape_in_l = 0, tape_in_r = 0;
+
+        /* --- A. Drone Planets (max 3) --- */
+        for (unsigned i = 0; i < g_aether.num_planets; ++i) {
+            aether_planet_t *pl = &g_aether.planets[i];
+            uint16_t tgt = pl->muted ? 0U : 32767U;
+            if (pl->env_q15 < tgt) pl->env_q15 = (uint16_t)(pl->env_q15 + 1U);
+            else if (pl->env_q15 > tgt) pl->env_q15 = (uint16_t)(pl->env_q15 - 1U);
+            if (pl->env_q15 < 4U) continue;
+
+            pl->phase_fm += pl->phase_inc << 1;
+            int32_t fm_mod = ((int32_t)fast_sine_q15(pl->phase_fm) * (int32_t)pl->eff_fm_shift) * 4;
+
+            pl->phase1 += pl->phase_inc + (uint32_t)fm_mod;
+            pl->phase2 += pl->phase_inc2 + (uint32_t)fm_mod;
+            pl->phase_sub += pl->phase_inc >> 1;
+
+            int32_t osc = ((int32_t)fast_sine_q15(pl->phase1) >> 1)
+                        + ((int32_t)fast_tri_q15(pl->phase2) >> 2)
+                        + (((int32_t)fast_sine_q15(pl->phase_sub) * (int32_t)pl->sub_level) >> 10);
+
+            /* 1-pole resonant-feel lowpass */
+            pl->lp_state += ((osc - pl->lp_state) * (int32_t)pl->eff_alpha) >> 15;
+            int32_t sig = (pl->lp_state * (int32_t)pl->env_q15) >> 15;
+            sig = (sig * (int32_t)pl->level) >> 10;
+
+            int32_t sl = (sig * (int32_t)pl->pan_l) >> 15;
+            int32_t sr = (sig * (int32_t)pl->pan_r) >> 15;
+            dry_l += sl; dry_r += sr;
+            shim_in_l += (sl * 3) >> 2; shim_in_r += (sr * 3) >> 2;
+        }
+
+        /* --- B. Particles Continuous Voices (max 6) --- */
+        for (unsigned i = 0; i < g_aether.num_particles; ++i) {
+            aether_particle_t *pt = &g_aether.particles[i];
+            if (!pt->active || !pt->voice_enabled) continue;
+            uint16_t tgt = (uint16_t)((pt->level * (64U + ((pt->speed_norm * 191U) >> 8))) >> 2);
+            if (pt->env_q15 < tgt) pt->env_q15 = (uint16_t)(pt->env_q15 + 2U);
+            else if (pt->env_q15 > tgt) pt->env_q15 = (uint16_t)(pt->env_q15 - 2U);
+            if (pt->env_q15 < 8U) continue;
+
+            pt->phase += pt->phase_inc;
+            int32_t raw = fast_sine_q15(pt->phase);
+            int32_t sig = (raw * (int32_t)pt->env_q15) >> 17;
+            int32_t sl = (sig * (int32_t)pt->pan_l) >> 15;
+            int32_t sr = (sig * (int32_t)pt->pan_r) >> 15;
+            dry_l += sl; dry_r += sr;
+            shim_in_l += sl; shim_in_r += sr;
+        }
+
+        /* --- C. Granular Nebula Overlapping Grains (max 4) --- */
+        for (unsigned i = 0; i < AETHER_MAX_GRAINS; ++i) {
+            aether_grain_t *gr = &s_grains[i];
+            if (!gr->active) continue;
+            if (++gr->age_samples >= gr->dur_samples) {
+                gr->active = 0;
+                continue;
+            }
+            /* Fast triangular envelope (0..255) using bit-shift approximation (zero division!) */
+            uint32_t half = gr->dur_samples >> 1;
+            uint32_t dist = gr->age_samples < half ? gr->age_samples : (gr->dur_samples - gr->age_samples);
+            int32_t env = (int32_t)((dist * 37U) >> 10); /* 7000 * 37 / 1024 ~= 253 */
+            if (env > 255) env = 255;
+
+            uint32_t idx = (gr->read_pos_q12 >> 12) & (AETHER_PAD_LEN - 1U);
+            int32_t samp = s_pad_table[idx];
+            gr->read_pos_q12 += gr->rate_q12;
+
+            int32_t sig = (((samp * env) >> 8) * (int32_t)gr->gain) >> 9;
+            int32_t sl = (sig * (int32_t)gr->pan_l) >> 15;
+            int32_t sr = (sig * (int32_t)gr->pan_r) >> 15;
+            dry_l += sl; dry_r += sr;
+            shim_in_l += sl; shim_in_r += sr;
+        }
+
+        /* --- D. Polyphonic FM Resonators & Eno/Fripp Play Voices (max 8) --- */
+        for (unsigned i = 0; i < AETHER_MAX_FM_VOICES; ++i) {
+            aether_fm_voice_t *v = &s_fm_voices[i];
+            if (!v->active || v->delay_blocks) continue;
+
+            if (v->attack_step > 0) {
+                v->env_q23 += v->attack_step;
+                if (v->env_q23 >= 8388607) {
+                    v->env_q23 = 8388607;
+                    v->attack_step = 0;
+                }
+            } else if ((n & 15U) == 0U) {
+                v->env_q23 = (int32_t)(((int64_t)v->env_q23 * v->decay_mul) >> 15);
+                if (v->env_q23 < 512) {
+                    v->active = 0;
+                    continue;
+                }
+            }
+
+            if ((n & 15U) == 0U && !v->is_vibrato) {
+                v->mod_env_q15 = (v->mod_env_q15 * (int32_t)v->mod_decay_mul) >> 15;
+            }
+
+            v->phase_m += v->inc_m;
+            int32_t mod_sig = ((int32_t)fast_sine_q15(v->phase_m) * v->mod_env_q15) * 2;
+            v->phase_c += v->inc_c + (uint32_t)mod_sig;
+
+            int32_t osc = (v->voice_kind == 1 || v->voice_kind == 2)
+                        ? fast_tri_q15(v->phase_c)
+                        : fast_sine_q15(v->phase_c);
+            if (v->inc_o) {
+                v->phase_o += v->inc_o;
+                osc = (osc * 3 + (int32_t)fast_sine_q15(v->phase_o)) >> 2;
+            }
+
+            v->lp_state += ((osc - v->lp_state) * (int32_t)v->lp_alpha) >> 15;
+            int32_t sig = (int32_t)(((int64_t)v->lp_state * v->env_q23) >> 23);
+            int32_t sl = (sig * (int32_t)v->pan_l) >> 15;
+            int32_t sr = (sig * (int32_t)v->pan_r) >> 15;
+
+            dry_l += sl; dry_r += sr;
+            shim_in_l += (sl * (int32_t)v->shimmer_send) >> 8;
+            shim_in_r += (sr * (int32_t)v->shimmer_send) >> 8;
+            tape_in_l += (sl * (int32_t)v->tape_send) >> 8;
+            tape_in_r += (sr * (int32_t)v->tape_send) >> 8;
+        }
+
+        /* Ecosystem bleed into Frippertronics tape loops */
+        tape_in_l += (dry_l * (int32_t)g_aether.frip_eco_send) >> 9;
+        tape_in_r += (dry_r * (int32_t)g_aether.frip_eco_send) >> 9;
+
+        /* --- E. Frippertronics Dual Asynchronous u-law Stereo Tape Reels (zero div!) --- */
+        s_tape_acc_l += tape_in_l;
+        if (++s_tape_dec_l >= dec_lim_l) {
+            s_tape_dec_l = 0;
+            int32_t in_avg = (s_tape_acc_l * inv_dec_l_q8) >> 8;
+            s_tape_acc_l = 0;
+
+            s_tape_prev_l = s_tape_cur_l;
+            int32_t raw_l = s_ulaw_dec[s_tape_l[s_tape_pos_l]];
+            /* Warm tape 1-pole LP + gentle HP mud removal */
+            s_tape_lp_l += ((raw_l - s_tape_lp_l) * 14000) >> 15;
+            s_tape_hp_l += ((s_tape_lp_l - s_tape_hp_l) * 320) >> 15;
+            int32_t clean_l = s_tape_lp_l - s_tape_hp_l;
+            s_tape_cur_l = (int16_t)clamp_s32(clean_l, -32767, 32767);
+
+            int32_t wr_l = (tape_rec ? in_avg : 0) + ((clean_l * tape_fb_q8) >> 8) + ((s_tape_cur_r * tape_fb_q8) >> 12);
+            s_tape_l[s_tape_pos_l] = ulaw_encode(soft_clip_q15(wr_l));
+            if (++s_tape_pos_l >= safe_len_l) s_tape_pos_l = 0;
+        }
+
+        s_tape_acc_r += tape_in_r;
+        if (++s_tape_dec_r >= dec_lim_r) {
+            s_tape_dec_r = 0;
+            int32_t in_avg = (s_tape_acc_r * inv_dec_r_q8) >> 8;
+            s_tape_acc_r = 0;
+
+            s_tape_prev_r = s_tape_cur_r;
+            int32_t raw_r = s_ulaw_dec[s_tape_r[s_tape_pos_r]];
+            s_tape_lp_r += ((raw_r - s_tape_lp_r) * 12500) >> 15;
+            s_tape_hp_r += ((s_tape_lp_r - s_tape_hp_r) * 280) >> 15;
+            int32_t clean_r = s_tape_lp_r - s_tape_hp_r;
+            s_tape_cur_r = (int16_t)clamp_s32(clean_r, -32767, 32767);
+
+            int32_t wr_r = (tape_rec ? in_avg : 0) + ((clean_r * tape_fb_q8) >> 8) + ((s_tape_cur_l * tape_fb_q8) >> 12);
+            s_tape_r[s_tape_pos_r] = ulaw_encode(soft_clip_q15(wr_r));
+            if (++s_tape_pos_r >= safe_len_r) s_tape_pos_r = 0;
+        }
+
+        /* Linear-interpolated tape readback -> silky smooth upsampling, zero division! */
+        int32_t tape_l = s_tape_prev_l + ((((int32_t)(s_tape_cur_l - s_tape_prev_l) * (int32_t)s_tape_dec_l) * inv_dec_l_q8) >> 8);
+        int32_t tape_r = s_tape_prev_r + ((((int32_t)(s_tape_cur_r - s_tape_prev_r) * (int32_t)s_tape_dec_r) * inv_dec_r_q8) >> 8);
+        tape_l = (tape_l * tape_mix_q8) >> 8;
+        tape_r = (tape_r * tape_mix_q8) >> 8;
+        shim_in_l += tape_l >> 1;
+        shim_in_r += tape_r >> 1;
+
+        /* --- F. 4-Line Hadamard FDN Shimmer Reverb + Infinite Freeze --- */
+        int32_t r0 = s_fdn0[s_fdn_pos[0]];
+        int32_t r1 = s_fdn1[s_fdn_pos[1]];
+        int32_t r2 = s_fdn2[s_fdn_pos[2]];
+        int32_t r3 = s_fdn3[s_fdn_pos[3]];
+
+        /* Warm 1-pole damping per line */
+        s_fdn_lp[0] += ((r0 - s_fdn_lp[0]) * 11000) >> 15; r0 = s_fdn_lp[0];
+        s_fdn_lp[1] += ((r1 - s_fdn_lp[1]) * 10500) >> 15; r1 = s_fdn_lp[1];
+        s_fdn_lp[2] += ((r2 - s_fdn_lp[2]) * 9800)  >> 15; r2 = s_fdn_lp[2];
+        s_fdn_lp[3] += ((r3 - s_fdn_lp[3]) * 9200)  >> 15; r3 = s_fdn_lp[3];
+
+        /* Orthogonal 4x4 Hadamard matrix (scale = 1/2 = >>1, ZERO multiplies!) */
+        int32_t m0 = (r0 + r1 + r2 + r3) >> 1;
+        int32_t m1 = (r0 - r1 + r2 - r3) >> 1;
+        int32_t m2 = (r0 + r1 - r2 - r3) >> 1;
+        int32_t m3 = (r0 - r1 - r2 + r3) >> 1;
+
+        int32_t wet_l = (r0 + r2) >> 1;
+        int32_t wet_r = (r1 + r3) >> 1;
+
+        /* Analog quadratic octave-up shimmer sheen: x^2 - DC */
+        int32_t sq_l = ((wet_l * wet_l) >> 14) - 8192;
+        int32_t sq_r = ((wet_r * wet_r) >> 14) - 8192;
+        s_shim_hp_l += ((sq_l - s_shim_hp_l) * 1400) >> 15;
+        s_shim_hp_r += ((sq_r - s_shim_hp_r) * 1400) >> 15;
+        int32_t sheen_l = ((sq_l - s_shim_hp_l) * shim_amt_q8) >> 11;
+        int32_t sheen_r = ((sq_r - s_shim_hp_r) * shim_amt_q8) >> 11;
+
+        int32_t f_in_l = (shim_in_l >> shim_in_shift) + (sheen_l >> 2);
+        int32_t f_in_r = (shim_in_r >> shim_in_shift) + (sheen_r >> 2);
+
+        s_fdn0[s_fdn_pos[0]] = soft_clip_q15(((m0 * shim_fb_q15) >> 15) + f_in_l);
+        s_fdn1[s_fdn_pos[1]] = soft_clip_q15(((m1 * shim_fb_q15) >> 15) + f_in_r);
+        s_fdn2[s_fdn_pos[2]] = soft_clip_q15(((m2 * shim_fb_q15) >> 15) - f_in_l);
+        s_fdn3[s_fdn_pos[3]] = soft_clip_q15(((m3 * shim_fb_q15) >> 15) + f_in_r);
+
+        if (++s_fdn_pos[0] >= AETHER_FDN0_LEN) s_fdn_pos[0] = 0;
+        if (++s_fdn_pos[1] >= AETHER_FDN1_LEN) s_fdn_pos[1] = 0;
+        if (++s_fdn_pos[2] >= AETHER_FDN2_LEN) s_fdn_pos[2] = 0;
+        if (++s_fdn_pos[3] >= AETHER_FDN3_LEN) s_fdn_pos[3] = 0;
+
+        int32_t shim_l = ((wet_l + sheen_l) * shim_mix_q8) >> 8;
+        int32_t shim_r = ((wet_r + sheen_r) * shim_mix_q8) >> 8;
+
+        /* --- G. Master Sum, Soft Ceiling & Q15 -> Q23 Stereo Interleaved Output --- */
+        int32_t sum_l = ((dry_l + tape_l + shim_l) * master_q7) >> 7;
+        int32_t sum_r = ((dry_r + tape_r + shim_r) * master_q7) >> 7;
+        int16_t out_l = soft_clip_q15(sum_l);
+        int16_t out_r = soft_clip_q15(sum_r);
+
+        output_q23[n * 2U]      = (int32_t)out_l * 256;
+        output_q23[n * 2U + 1U] = (int32_t)out_r * 256;
+
+        int32_t pk = (out_l < 0 ? -out_l : out_l) | (out_r < 0 ? -out_r : out_r);
+        if (pk > block_peak) block_peak = pk;
+    }
+
+    uint8_t pk8 = (uint8_t)(block_peak >> 7);
+    g_aether.meter_peak = (uint8_t)((g_aether.meter_peak * 3U + pk8) >> 2);
+}
+
+size_t aether_fm1_static_ram_bytes(void) {
+    return sizeof(g_aether)
+         + sizeof(s_fm_voices)
+         + sizeof(s_grains)
+         + sizeof(s_tape_l)
+         + sizeof(s_tape_r)
+         + sizeof(s_fdn0) + sizeof(s_fdn1) + sizeof(s_fdn2) + sizeof(s_fdn3)
+         + sizeof(s_cmd_q)
+         + sizeof(s_pad_table)
+         + sizeof(s_sine_lut)
+         + sizeof(s_ulaw_dec)
+         + sizeof(s_midi_inc);
+}

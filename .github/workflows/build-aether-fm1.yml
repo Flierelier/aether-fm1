@@ -1,0 +1,43 @@
+name: Build AETHER-FM1 Firmware (.fwsc + Mac Chrome Flasher)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-fm1:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout AETHER-FM1 source
+        uses: actions/checkout@v4
+
+      - name: Download & extract JieLi Windows Toolchain 2.5.3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\JL_dl | Out-Null
+          curl.exe --fail --location --retry 3 -o C:\JL_dl\2.5.3.exe https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe
+          Start-Process -FilePath C:\JL_dl\2.5.3.exe -ArgumentList '/S', '/D=C:\JL' -Wait
+          $pi32 = Get-ChildItem -Path C:\JL -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $pi32) {
+            7z x C:\JL_dl\2.5.3.exe -oC:\JL -y | Out-Null
+            $pi32 = Get-ChildItem -Path C:\JL -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $pi32) { throw "Could not locate pi32/bin/clang.exe after extracting JieLi 2.5.3" }
+          $pi32Dir = Split-Path -Parent (Split-Path -Parent $pi32.FullName)
+          echo "FM1_PI32_TOOLCHAIN=$pi32Dir" >> $env:GITHUB_ENV
+
+      - name: Build AETHER-FM1 Firmware (.fwsc) & Mac Browser Flasher (.html)
+        shell: pwsh
+        run: |
+          $repoUrl = "https://github.com/$env:GITHUB_REPOSITORY"
+          .\sdk\Build.ps1 -Package -Toolchain $env:FM1_PI32_TOOLCHAIN -SourceUrl $repoUrl
+
+      - name: Upload AETHER-FM1 Flash Package (Mac Chrome HTML + .fwsc)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AETHER-FM1-Firmware
+          path: |
+            build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc
+            build/official-web/FM1-Official-Open-Source.html
+            build/dx7/firmware-report.json
