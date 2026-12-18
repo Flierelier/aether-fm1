@@ -338,7 +338,7 @@ static const char *const k_preset_toast[AETHER_PRESET_COUNT] = {
     "5/8 PLATEAUX", "6/8 ON LAND", "7/8 HIRAJOSHI", "8/8 THURSDAY"
 };
 static const char *const k_page_tag[AETHER_PAGE_COUNT] = {
-    "HOME", "FX", "LFO", "ENV", "EDIT", "GLO"
+    "HOME", "FX1", "FX2", "LFO", "ENV", "EDIT", "GLO"
 };
 
 static const char *chord_label(int8_t semi) {
@@ -447,6 +447,15 @@ static void build_page_tiles(knob_tile_t t[4]) {
         t[1].label = "K2 SDEC"; t[1].cur = g_aether.shimmer_decay; t[1].max = 255; fmt_pct(t[1].val, t[1].cur, 255);
         t[2].label = "K3 TMIX"; t[2].cur = g_aether.frip_mix;      t[2].max = 255; fmt_pct(t[2].val, t[2].cur, 255);
         t[3].label = "K4 TDEC"; t[3].cur = g_aether.frip_decay;    t[3].max = 242; fmt_pct(t[3].val, t[3].cur, 242);
+    } else if (s_ui_page == AETHER_PAGE_FX2) {
+        uint32_t pt = g_aether.pp_time < 32U ? 32U : g_aether.pp_time;
+        uint32_t pp_ms = 118U + ((pt - 32U) * 598U) / 223U;
+        t[0].label = "K1 CHOR"; t[0].cur = g_aether.chorus_mix;  t[0].max = 255; fmt_pct(t[0].val, t[0].cur, 255);
+        t[1].label = "K2 PMIX"; t[1].cur = g_aether.pp_mix;      t[1].max = 255; fmt_pct(t[1].val, t[1].cur, 255);
+        t[2].label = "K3 PTIM"; t[2].cur = pt - 32U;             t[2].max = 223;
+        fmt_uint(t[2].val, pp_ms);
+        strcat(t[2].val, "MS");
+        t[3].label = "K4 PFDB"; t[3].cur = g_aether.pp_feedback; t[3].max = 216; fmt_pct(t[3].val, t[3].cur, 216);
     } else if (s_ui_page == AETHER_PAGE_LFO) {
         t[0].label = "K1 LOOP"; t[0].cur = g_aether.frip_loop_scale; t[0].max = 255; fmt_pct(t[0].val, t[0].cur, 255);
         t[1].label = "K2 HALF"; t[1].cur = g_aether.frip_half_speed; t[1].max = 1;
@@ -638,8 +647,24 @@ static void render_fx_band(void) {
     draw_param_row(100, "K3 TAPE MIX",  g_aether.frip_mix,       255, COL_GREEN);
     draw_param_row(126, "K4 TAPE DEC",  g_aether.frip_decay,     242, COL_ROSE);
     draw_param_row(154, "SHIM OCTAVE",  g_aether.shimmer_amount, 255, COL_INDIGO);
-    draw_text(8, 184, "REC:OVERDUB/HOLD  SEQ:FREEZE", COL_DIM);
-    draw_text(8, 196, "SAVE:WIPE TAPE  HOME+SAVE:FLASH", COL_DIM);
+    draw_text(8, 180, "PRESS FX AGAIN: CHORUS + PPONG", COL_AMBER);
+    draw_text(8, 195, "SAVE:WIPE TAPE  HOME+SAVE:FLASH", COL_DIM);
+}
+
+static void render_fx2_band(void) {
+    uint32_t pt = g_aether.pp_time < 32U ? 32U : g_aether.pp_time;
+    uint32_t pp_ms = 118U + ((pt - 32U) * 598U) / 223U;
+    fill_rect(0, (int)s_band_top, 240, (int)BAND_ROWS, COL_BG);
+    draw_text(8, 24, "STEREO CHORUS + PING-PONG DLY", COL_CYAN);
+    draw_param_row(52,  "K1 CHOR MIX",  g_aether.chorus_mix,  255, COL_AMBER);
+    draw_param_row(80,  "K2 PPONG MIX", g_aether.pp_mix,      255, COL_CYAN);
+    draw_text(8, 108, "K3 PPONG MS", COL_TEXT);
+    fill_rect(104, 109, 96, 6, 0x18E3);
+    fill_rect(104, 109, (int)(((pt - 32U) * 96U) / 223U), 6, COL_GREEN);
+    draw_uint(206, 108, pp_ms, COL_CYAN);
+    draw_param_row(136, "K4 PPONG FB",  g_aether.pp_feedback, 216, COL_ROSE);
+    draw_text(8, 172, "QUADRATURE CHORUS + L/R BOUNCE", COL_DIM);
+    draw_text(8, 190, "PRESS FX: HOME   HOME+SAVE:FLSH", COL_DIM);
 }
 
 static void render_lfo_band(void) {
@@ -730,7 +755,7 @@ static void render_diag_band(void) {
  * FLASH PERSISTENCE (COMPACT SNAPSHOT IN USER FLASH SECTOR 0)
  * ============================================================================ */
 
-#define AETHER_FLASH_MAGIC 0xAE74E204U
+#define AETHER_FLASH_MAGIC 0xAE74E205U
 
 typedef struct {
     uint32_t magic;
@@ -742,7 +767,8 @@ typedef struct {
     uint8_t frip_loop_scale;
     int8_t transpose_semi;
     uint8_t drone_dur_sec;
-    uint8_t reserved;
+    uint8_t chorus_mix;
+    uint8_t pp_mix, pp_time, pp_feedback, reserved;
     uint32_t checksum;
 } aether_flash_record_t;
 
@@ -781,6 +807,10 @@ int aether_ui_save_flash(void) {
     rec.frip_loop_scale = g_aether.frip_loop_scale;
     rec.transpose_semi = g_aether.transpose_semi;
     rec.drone_dur_sec = g_aether.drone_dur_sec;
+    rec.chorus_mix = g_aether.chorus_mix;
+    rec.pp_mix = g_aether.pp_mix;
+    rec.pp_time = g_aether.pp_time;
+    rec.pp_feedback = g_aether.pp_feedback;
     rec.checksum = record_checksum(&rec);
 
     if (fm1_flash_erase(0U) != FM1_FLASH_OK) return -1;
@@ -815,6 +845,10 @@ int aether_ui_load_flash(void) {
     g_aether.frip_loop_scale = rec.frip_loop_scale < 64U ? 64U : rec.frip_loop_scale;
     g_aether.transpose_semi = rec.transpose_semi;
     g_aether.drone_dur_sec = (rec.drone_dur_sec >= 4U && rec.drone_dur_sec <= 24U) ? rec.drone_dur_sec : 10U;
+    g_aether.chorus_mix = rec.chorus_mix;
+    g_aether.pp_mix = rec.pp_mix;
+    g_aether.pp_time = rec.pp_time < 32U ? 152U : rec.pp_time;
+    g_aether.pp_feedback = rec.pp_feedback > 216U ? 216U : rec.pp_feedback;
     return 0;
 }
 
@@ -864,6 +898,11 @@ static void apply_page_knobs(int16_t k1, int16_t k2, int16_t k3, int16_t k4) {
         if (k2) g_aether.shimmer_decay = (uint8_t)clamp_int((int)g_aether.shimmer_decay + k2 * 6, 32, 248);
         if (k3) g_aether.frip_mix      = (uint8_t)clamp_int((int)g_aether.frip_mix + k3 * 8, 0, 255);
         if (k4) g_aether.frip_decay    = (uint8_t)clamp_int((int)g_aether.frip_decay + k4 * 6, 40, 242);
+    } else if (s_ui_page == AETHER_PAGE_FX2) {
+        if (k1) g_aether.chorus_mix  = (uint8_t)clamp_int((int)g_aether.chorus_mix + k1 * 8, 0, 255);
+        if (k2) g_aether.pp_mix      = (uint8_t)clamp_int((int)g_aether.pp_mix + k2 * 8, 0, 255);
+        if (k3) g_aether.pp_time     = (uint8_t)clamp_int((int)g_aether.pp_time + k3 * 6, 32, 255);
+        if (k4) g_aether.pp_feedback = (uint8_t)clamp_int((int)g_aether.pp_feedback + k4 * 6, 0, 216);
     } else if (s_ui_page == AETHER_PAGE_LFO) {
         if (k1) g_aether.frip_loop_scale = (uint8_t)clamp_int((int)g_aether.frip_loop_scale + k1 * 8, 64, 255);
         if (k2) g_aether.frip_half_speed = k2 > 0 ? 1U : 0U;
@@ -1041,7 +1080,11 @@ void aether_ui_control_tick(void) {
 
     /* Page navigation buttons (upper row + HOME) */
     if (pressed & (1U << BTN_HOME)) s_ui_page = AETHER_PAGE_SPACE;
-    if (pressed & (1U << BTN_FX))   s_ui_page = (s_ui_page == AETHER_PAGE_FX)   ? AETHER_PAGE_SPACE : AETHER_PAGE_FX;
+    if (pressed & (1U << BTN_FX)) {
+        if (s_ui_page == AETHER_PAGE_FX) s_ui_page = AETHER_PAGE_FX2;
+        else if (s_ui_page == AETHER_PAGE_FX2) s_ui_page = AETHER_PAGE_SPACE;
+        else s_ui_page = AETHER_PAGE_FX;
+    }
     if (pressed & (1U << BTN_LFO))  s_ui_page = (s_ui_page == AETHER_PAGE_LFO)  ? AETHER_PAGE_SPACE : AETHER_PAGE_LFO;
     if (pressed & (1U << BTN_ENV))  s_ui_page = (s_ui_page == AETHER_PAGE_ENV)  ? AETHER_PAGE_SPACE : AETHER_PAGE_ENV;
     if (pressed & (1U << BTN_EDIT)) s_ui_page = (s_ui_page == AETHER_PAGE_EDIT) ? AETHER_PAGE_SPACE : AETHER_PAGE_EDIT;
@@ -1153,7 +1196,7 @@ void aether_ui_control_tick(void) {
     fm1_led_set(BTN_OCT_DOWN, g_aether.octave_shift < 0);
     fm1_led_set(BTN_OCT_UP,   g_aether.octave_shift > 0);
     fm1_led_set(BTN_HOME,     s_ui_page == AETHER_PAGE_SPACE);
-    fm1_led_set(BTN_FX,       s_ui_page == AETHER_PAGE_FX);
+    fm1_led_set(BTN_FX,       s_ui_page == AETHER_PAGE_FX || s_ui_page == AETHER_PAGE_FX2);
     fm1_led_set(BTN_LFO,      s_ui_page == AETHER_PAGE_LFO || g_aether.frip_half_speed || g_aether.frip_reverse);
     fm1_led_set(BTN_ENV,      s_ui_page == AETHER_PAGE_ENV);
     fm1_led_set(BTN_EDIT,     s_ui_page == AETHER_PAGE_EDIT);
@@ -1191,6 +1234,8 @@ void aether_ui_control_tick(void) {
             render_space_canvas();
         } else if (s_ui_page == AETHER_PAGE_FX) {
             render_fx_band();
+        } else if (s_ui_page == AETHER_PAGE_FX2) {
+            render_fx2_band();
         } else if (s_ui_page == AETHER_PAGE_LFO) {
             render_lfo_band();
         } else if (s_ui_page == AETHER_PAGE_ENV) {

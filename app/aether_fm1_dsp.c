@@ -40,6 +40,24 @@ static uint16_t s_fdn_pos[4];
 static int32_t s_fdn_lp[4];
 static int32_t s_shim_hp_l, s_shim_hp_r;
 
+/* Studio Stereo Chorus (Roland Dimension-D / Juno style, 4 KiB int16) */
+static int16_t s_chor_l[AETHER_CHORUS_LEN];
+static int16_t s_chor_r[AETHER_CHORUS_LEN];
+static uint16_t s_chor_pos;
+static uint32_t s_chor_lfo_l, s_chor_lfo_r;
+
+/* Warm 16-bit Stereo Ping-Pong Delay (11.03 kHz, up to 742 ms/side, 32 KiB int16) */
+static int16_t s_pp_l[AETHER_PP_LEN];
+static int16_t s_pp_r[AETHER_PP_LEN];
+static uint16_t s_pp_pos;
+static uint16_t s_pp_time_cur;
+static uint8_t s_pp_dec;
+static int32_t s_pp_acc_l, s_pp_acc_r;
+static int16_t s_pp_prev_l, s_pp_cur_l;
+static int16_t s_pp_prev_r, s_pp_cur_r;
+static int32_t s_pp_lp_l, s_pp_lp_r;
+static int32_t s_pp_out_lp_l, s_pp_out_lp_r;
+
 /* Lock-free single-producer/single-consumer note/grain queue from control -> audio */
 enum { AETHER_CMD_Q_LEN = 16 };
 typedef struct {
@@ -365,6 +383,11 @@ void aether_fm1_load_preset(uint8_t preset_id) {
     g_aether.shimmer_decay = 212;
     g_aether.shimmer_amount = 160;
     g_aether.shimmer_freeze = 0;
+
+    g_aether.chorus_mix = 112;       /* ~44% liquid Dimension-D stereo width */
+    g_aether.pp_mix = 118;           /* ~46% warm stereo ping-pong delay */
+    g_aether.pp_time = 152;          /* ~430 ms per side (L -> R -> L) */
+    g_aether.pp_feedback = 132;      /* ~52% smooth decaying echoes */
 
     g_aether.frip_enabled = 1;
     g_aether.frip_rec = 1;
@@ -908,6 +931,11 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
     g_aether.shimmer_amount = (uint8_t)zen_range(&rng, 110, 205);
     g_aether.shimmer_freeze = 0;
 
+    g_aether.chorus_mix     = (uint8_t)zen_range(&rng, 88, 152);
+    g_aether.pp_mix         = (uint8_t)zen_range(&rng, 92, 156);
+    g_aether.pp_time        = (uint8_t)zen_range(&rng, 108, 224);
+    g_aether.pp_feedback    = (uint8_t)zen_range(&rng, 104, 160);
+
     g_aether.frip_enabled    = 1;
     g_aether.frip_rec        = 1;
     g_aether.frip_decay      = (uint8_t)zen_range(&rng, 216, 236);
@@ -1023,6 +1051,19 @@ void aether_fm1_init(void) {
     memset(s_fdn3, 0, sizeof s_fdn3);
     memset(s_fdn_pos, 0, sizeof s_fdn_pos);
     memset(s_fdn_lp, 0, sizeof s_fdn_lp);
+    memset(s_chor_l, 0, sizeof s_chor_l);
+    memset(s_chor_r, 0, sizeof s_chor_r);
+    s_chor_pos = 0;
+    s_chor_lfo_l = 0U;
+    s_chor_lfo_r = 0x40000000U; /* 90-degree quadrature stereo width */
+    memset(s_pp_l, 0, sizeof s_pp_l);
+    memset(s_pp_r, 0, sizeof s_pp_r);
+    s_pp_pos = 0;
+    s_pp_time_cur = 4600U;
+    s_pp_dec = 0;
+    s_pp_acc_l = s_pp_acc_r = 0;
+    s_pp_prev_l = s_pp_cur_l = s_pp_prev_r = s_pp_cur_r = 0;
+    s_pp_lp_l = s_pp_lp_r = s_pp_out_lp_l = s_pp_out_lp_r = 0;
     s_cmd_w = s_cmd_r = 0;
     aether_fm1_load_preset(AETHER_PRESET_EVENING_STAR);
 }
@@ -1634,6 +1675,12 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
     const int32_t shim_in_shift = g_aether.shimmer_freeze ? 6 : 3;
     const int32_t shim_mix_q8 = (int32_t)g_aether.shimmer_mix;
     const int32_t shim_amt_q8 = (int32_t)g_aether.shimmer_amount;
+    const int32_t chor_mix_q8 = (int32_t)g_aether.chorus_mix;
+    const int32_t pp_mix_q8   = (int32_t)g_aether.pp_mix;
+    const int32_t pp_fb_q8    = (int32_t)(g_aether.pp_feedback > 216U ? 216U : g_aether.pp_feedback);
+    /* Map pp_time (32..255) -> 1300..7900 samples @ 11.03 kHz (~118..716 ms per side) */
+    uint32_t pp_t = g_aether.pp_time < 32U ? 32U : g_aether.pp_time;
+    const uint16_t pp_time_tgt = (uint16_t)(1300U + ((pp_t - 32U) * 29U));
     const int32_t master_tgt_q15 = (int32_t)g_aether.master_level << 8;
 
     /* Count active voices & advance block age */
@@ -1801,6 +1848,80 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             tape_in_r += (sr * (int32_t)v->tape_send) >> 8;
         }
 
+        /* --- D2. Studio Quadrature Stereo Chorus (liquid Juno/Dimension-D width, zero wobble!) --- */
+        s_chor_l[s_chor_pos] = soft_clip_q15(dry_l);
+        s_chor_r[s_chor_pos] = soft_clip_q15(dry_r);
+        if (chor_mix_q8 > 0) {
+            s_chor_lfo_l += 27250U; /* ~0.28 Hz */
+            s_chor_lfo_r += 33100U; /* ~0.34 Hz quadrature */
+            int32_t d_l_q8 = (512 << 8) + (((int32_t)fast_sine_q15(s_chor_lfo_l) * 140) >> 7);
+            int32_t d_r_q8 = (512 << 8) + (((int32_t)fast_sine_q15(s_chor_lfo_r) * 140) >> 7);
+            uint32_t i_l = ((uint32_t)s_chor_pos - (uint32_t)(d_l_q8 >> 8)) & (AETHER_CHORUS_LEN - 1U);
+            uint32_t f_l = (uint32_t)(d_l_q8 & 0xFF);
+            int32_t cl0 = s_chor_l[i_l];
+            int32_t cl1 = s_chor_l[(i_l - 1U) & (AETHER_CHORUS_LEN - 1U)];
+            int32_t chor_l = cl0 + (((cl1 - cl0) * (int32_t)f_l) >> 8);
+
+            uint32_t i_r = ((uint32_t)s_chor_pos - (uint32_t)(d_r_q8 >> 8)) & (AETHER_CHORUS_LEN - 1U);
+            uint32_t f_r = (uint32_t)(d_r_q8 & 0xFF);
+            int32_t cr0 = s_chor_r[i_r];
+            int32_t cr1 = s_chor_r[(i_r - 1U) & (AETHER_CHORUS_LEN - 1U)];
+            int32_t chor_r = cr0 + (((cr1 - cr0) * (int32_t)f_r) >> 8);
+
+            int32_t cw_l = (chor_l * chor_mix_q8) >> 9;
+            int32_t cw_r = (chor_r * chor_mix_q8) >> 9;
+            dry_l += cw_l;
+            dry_r += cw_r;
+            shim_in_l += cw_l >> 1;
+            shim_in_r += cw_r >> 1;
+        }
+        s_chor_pos = (uint16_t)((s_chor_pos + 1U) & (AETHER_CHORUS_LEN - 1U));
+
+        /* --- D3. Warm 16-bit Stereo Ping-Pong Delay (L -> R -> L, up to 742 ms/side!) --- */
+        s_pp_acc_l += dry_l;
+        s_pp_acc_r += dry_r;
+        if (++s_pp_dec >= 4U) {
+            s_pp_dec = 0;
+            int32_t in_l = s_pp_acc_l >> 2;
+            int32_t in_r = s_pp_acc_r >> 2;
+            s_pp_acc_l = s_pp_acc_r = 0;
+
+            /* Smoothly slew delay time to eliminate pitch-jump clicks when turning K3 PTIM */
+            if (s_pp_time_cur < pp_time_tgt) s_pp_time_cur++;
+            else if (s_pp_time_cur > pp_time_tgt) s_pp_time_cur--;
+
+            uint32_t rd_idx = ((uint32_t)s_pp_pos - (uint32_t)s_pp_time_cur) & (AETHER_PP_LEN - 1U);
+            int32_t raw_pl = s_pp_l[rd_idx];
+            int32_t raw_pr = s_pp_r[rd_idx];
+
+            /* Warm analog BBD damping LP inside feedback loop */
+            s_pp_lp_l += ((raw_pl - s_pp_lp_l) * 11500) >> 15;
+            s_pp_lp_r += ((raw_pr - s_pp_lp_r) * 11500) >> 15;
+
+            s_pp_prev_l = s_pp_cur_l;
+            s_pp_prev_r = s_pp_cur_r;
+            s_pp_cur_l = (int16_t)clamp_s32(s_pp_lp_l, -32767, 32767);
+            s_pp_cur_r = (int16_t)clamp_s32(s_pp_lp_r, -32767, 32767);
+
+            /* True cross-channel Ping-Pong: Mono input -> Left -> Right -> Left ... */
+            int32_t in_mono = (in_l + in_r) >> 1;
+            int32_t wr_pl = ((in_mono * 3) >> 2) + ((s_pp_lp_r * pp_fb_q8) >> 8);
+            int32_t wr_pr = ((s_pp_lp_l * pp_fb_q8) >> 8);
+            if (wr_pl > -8 && wr_pl < 8) wr_pl = 0;
+            if (wr_pr > -8 && wr_pr < 8) wr_pr = 0;
+            s_pp_l[s_pp_pos] = soft_clip_q15(wr_pl);
+            s_pp_r[s_pp_pos] = soft_clip_q15(wr_pr);
+            s_pp_pos = (uint16_t)((s_pp_pos + 1U) & (AETHER_PP_LEN - 1U));
+        }
+        int32_t pp_interp_l = s_pp_prev_l + (((int32_t)(s_pp_cur_l - s_pp_prev_l) * (int32_t)s_pp_dec) >> 2);
+        int32_t pp_interp_r = s_pp_prev_r + (((int32_t)(s_pp_cur_r - s_pp_prev_r) * (int32_t)s_pp_dec) >> 2);
+        s_pp_out_lp_l += ((pp_interp_l - s_pp_out_lp_l) * 10500) >> 15;
+        s_pp_out_lp_r += ((pp_interp_r - s_pp_out_lp_r) * 10500) >> 15;
+        int32_t pp_l = (s_pp_out_lp_l * pp_mix_q8) >> 8;
+        int32_t pp_r = (s_pp_out_lp_r * pp_mix_q8) >> 8;
+        shim_in_l += pp_l >> 1;
+        shim_in_r += pp_r >> 1;
+
         /* Ecosystem bleed into Frippertronics tape loops */
         tape_in_l += (dry_l * (int32_t)g_aether.frip_eco_send) >> 9;
         tape_in_r += (dry_r * (int32_t)g_aether.frip_eco_send) >> 9;
@@ -1922,8 +2043,8 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
         }
 
         /* --- G. Master Sum, Soft Ceiling & Q15 -> Q23 Stereo Interleaved Output --- */
-        int32_t sum_l = ((dry_l + tape_l + shim_l) * s_master_q15) >> 15;
-        int32_t sum_r = ((dry_r + tape_r + shim_r) * s_master_q15) >> 15;
+        int32_t sum_l = ((dry_l + pp_l + tape_l + shim_l) * s_master_q15) >> 15;
+        int32_t sum_r = ((dry_r + pp_r + tape_r + shim_r) * s_master_q15) >> 15;
         int16_t out_l = soft_clip_q15(sum_l);
         int16_t out_r = soft_clip_q15(sum_r);
 
@@ -1945,6 +2066,8 @@ size_t aether_fm1_static_ram_bytes(void) {
          + sizeof(s_tape_l)
          + sizeof(s_tape_r)
          + sizeof(s_fdn0) + sizeof(s_fdn1) + sizeof(s_fdn2) + sizeof(s_fdn3)
+         + sizeof(s_chor_l) + sizeof(s_chor_r)
+         + sizeof(s_pp_l) + sizeof(s_pp_r)
          + sizeof(s_cmd_q)
          + sizeof(s_pad_table)
          + sizeof(s_sine_lut)

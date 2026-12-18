@@ -43,7 +43,9 @@ enum {
     AETHER_FDN0_LEN       = 1093,
     AETHER_FDN1_LEN       = 1361,
     AETHER_FDN2_LEN       = 1699,
-    AETHER_FDN3_LEN       = 2003
+    AETHER_FDN3_LEN       = 2003,
+    AETHER_CHORUS_LEN     = 1024, /* 23.2 ms stereo chorus delay (power of 2) */
+    AETHER_PP_LEN         = 8192  /* 742 ms/side @ 11.03 kHz 16-bit ping-pong (power of 2) */
 };
 
 enum aether_scale {
@@ -226,6 +228,12 @@ typedef struct {
     uint8_t shimmer_decay;      /* 0..255 */
     uint8_t shimmer_amount;     /* 0..255 */
     uint8_t shimmer_freeze;     /* 0/1 */
+
+    /* Studio Stereo Chorus & Warm Ping-Pong Delay */
+    uint8_t chorus_mix;         /* 0..255 */
+    uint8_t pp_mix;             /* 0..255 */
+    uint8_t pp_time;            /* 32..255 -> ~120..720 ms per bounce */
+    uint8_t pp_feedback;        /* 0..216 (up to 85% gentle feedback) */
 
     /* Frippertronics Dual Asynchronous Tape Reels */
     uint8_t frip_enabled;       /* 0/1 */

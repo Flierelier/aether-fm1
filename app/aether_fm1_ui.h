@@ -13,12 +13,13 @@ extern "C" {
 
 enum aether_ui_page {
     AETHER_PAGE_SPACE = 0, /* HOME: 2D Physics Canvas + Gravity/Time/Chord/Friction */
-    AETHER_PAGE_FX    = 1, /* FX:   Shimmer Reverb & Frippertronics Tape Mix/Decay */
-    AETHER_PAGE_LFO   = 2, /* LFO:  Frippertronics Tape Length/0.5x/Reverse/Freeze */
-    AETHER_PAGE_ENV   = 3, /* ENV:  Play Voice & Drone Level/Cutoff/FM Depth */
-    AETHER_PAGE_EDIT  = 4, /* EDIT: 2D Canvas + Move/Shape Selected Object (P/N/R) */
-    AETHER_PAGE_DIAG  = 5, /* GLO:  Overload Guard, CPU, SRAM, Battery & Shimmer/Eco */
-    AETHER_PAGE_COUNT = 6
+    AETHER_PAGE_FX    = 1, /* FX1:  Shimmer Reverb & Frippertronics Tape Mix/Decay */
+    AETHER_PAGE_FX2   = 2, /* FX2:  Stereo Chorus & Warm Ping-Pong Delay */
+    AETHER_PAGE_LFO   = 3, /* LFO:  Frippertronics Tape Length/0.5x/Reverse/Freeze */
+    AETHER_PAGE_ENV   = 4, /* ENV:  Play Voice, Drone Level, Drone Time & Cutoff */
+    AETHER_PAGE_EDIT  = 5, /* EDIT: 2D Canvas + Move/Shape Selected Object (P/N/R) */
+    AETHER_PAGE_DIAG  = 6, /* GLO:  Overload Guard, CPU, SRAM, Battery & Shimmer/Eco */
+    AETHER_PAGE_COUNT = 7
 };
 
 void aether_ui_init(void);
