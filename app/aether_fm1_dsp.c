@@ -839,6 +839,168 @@ void aether_fm1_load_preset(uint8_t preset_id) {
     }
 }
 
+static uint32_t zen_next(uint32_t *st) {
+    uint32_t x = *st ? *st : 0x6D2B79F5U;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *st = x;
+    return x;
+}
+
+static int zen_range(uint32_t *st, int lo, int hi) {
+    if (hi <= lo) return lo;
+    return lo + (int)(zen_next(st) % (uint32_t)(hi - lo + 1));
+}
+
+void aether_fm1_randomize_meditative(uint32_t seed) {
+    if (seed == 0U) seed = 0xAE741978U;
+    uint32_t rng = seed;
+
+    /* Preserve master level & gently fade/clear previous voices & tape */
+    uint8_t saved_lvl = g_aether.master_level ? g_aether.master_level : 108U;
+    uint8_t saved_preset = g_aether.preset_id;
+    memset(&g_aether, 0, sizeof g_aether);
+    memset(s_fm_voices, 0, sizeof s_fm_voices);
+    memset(s_grains, 0, sizeof s_grains);
+
+    g_aether.preset_id = saved_preset;
+    g_aether.zen_seed = seed;
+    g_aether.master_level = saved_lvl;
+    g_aether.sim_playing = 1;
+    g_aether.prng_state = zen_next(&rng);
+
+    /* 1. Curated serene scales only (never chaotic microtonal noise) */
+    static const uint8_t k_zen_scales[5] = {
+        AETHER_SCALE_C_LYDIAN,
+        AETHER_SCALE_D_DORIAN,
+        AETHER_SCALE_A_MIN_PENT,
+        AETHER_SCALE_FS_HIRAJOSHI,
+        AETHER_SCALE_JUST_INTONATION
+    };
+    static const int8_t k_zen_roots[3] = {0, 5, 7};
+    static const int8_t k_zen_osc2[3] = {0, 7, 12};
+    static const int8_t k_zen_neb_pitch[4] = {-12, 0, 0, 7};
+    static const uint8_t k_zen_harm[4] = {16, 24, 32, 44};
+    static const uint16_t k_zen_pcol[5] = {0x5E7F, 0xFD20, 0x5D94, 0xAD7F, 0x9C9F};
+    static const uint16_t k_zen_ncol[4] = {0x845F, 0x679F, 0x9CDF, 0x5B5F};
+    static const uint16_t k_zen_rcol[4] = {0x07FF, 0xFFE8, 0xB5FF, 0xA6F7};
+
+    g_aether.scale = k_zen_scales[zen_next(&rng) % 5U];
+    g_aether.transpose_semi = k_zen_roots[zen_next(&rng) % 3U];
+    g_aether.play_voice = (uint8_t)(zen_next(&rng) % AETHER_VOICE_COUNT);
+
+    /* 2. Calm, floating physics (never frantic pinball collisions) */
+    g_aether.gravity_q6    = (uint8_t)zen_range(&rng, 28, 56);
+    g_aether.time_scale_q6 = (uint8_t)zen_range(&rng, 26, 48);
+    g_aether.friction      = (uint8_t)zen_range(&rng, 1, 5);
+
+    /* 3. Lush Shimmer & asynchronous Frippertronics tape (smooth wipe avoids clash) */
+    g_aether.shimmer_mix    = (uint8_t)zen_range(&rng, 168, 218);
+    g_aether.shimmer_decay  = (uint8_t)zen_range(&rng, 218, 240);
+    g_aether.shimmer_amount = (uint8_t)zen_range(&rng, 110, 205);
+    g_aether.shimmer_freeze = 0;
+
+    g_aether.frip_enabled    = 1;
+    g_aether.frip_rec        = 1;
+    g_aether.frip_decay      = (uint8_t)zen_range(&rng, 216, 236);
+    g_aether.frip_mix        = (uint8_t)zen_range(&rng, 152, 198);
+    g_aether.frip_eco_send   = (uint8_t)zen_range(&rng, 115, 175);
+    g_aether.frip_half_speed = (uint8_t)((zen_next(&rng) & 1U) != 0U);
+    g_aether.frip_reverse    = (uint8_t)((zen_next(&rng) % 5U) < 2U);
+    g_aether.frip_loop_scale = (uint8_t)zen_range(&rng, 212, 255);
+    g_aether.frip_wipe_blocks = 24; /* gentle fade-clear of old tape memory */
+
+    /* 4. 1 or 2 warm, silky Drone Planets (strictly bounded cutoff & FM) */
+    g_aether.num_planets = (uint8_t)zen_range(&rng, 1, 2);
+    for (unsigned i = 0; i < g_aether.num_planets; ++i) {
+        int px = g_aether.num_planets == 1
+            ? zen_range(&rng, 88, 152)
+            : (i == 0 ? zen_range(&rng, 58, 98) : zen_range(&rng, 142, 184));
+        int py = i == 0 ? zen_range(&rng, 134, 172) : zen_range(&rng, 92, 132);
+        g_aether.planets[i] = (aether_planet_t){
+            .x = px * 256,
+            .y = py * 256,
+            .radius = (uint16_t)(i == 0 ? 12 : 10),
+            .gravity_radius = (uint16_t)zen_range(&rng, 76, 98),
+            .mass_q8 = (int16_t)zen_range(&rng, 200, 310),
+            .polarity = 1,
+            .octave_offset = (int8_t)(i == 0 ? -1 : 0),
+            .osc2_semi = k_zen_osc2[zen_next(&rng) % 3U],
+            .sub_level = (uint8_t)(i == 0 ? zen_range(&rng, 115, 165) : zen_range(&rng, 60, 100)),
+            .fm_depth = (uint8_t)zen_range(&rng, 10, 30),
+            .cutoff = (uint8_t)zen_range(&rng, 38, 72),
+            .prox_cutoff_mod = (uint8_t)zen_range(&rng, 85, 125),
+            .level = (uint8_t)(i == 0 ? zen_range(&rng, 110, 146) : zen_range(&rng, 88, 118)),
+            .color565 = k_zen_pcol[(zen_next(&rng) + i) % 5U]
+        };
+    }
+
+    /* 5. 1 or 2 lush Granular Nebulas */
+    g_aether.num_nebulas = (uint8_t)zen_range(&rng, 1, 2);
+    for (unsigned i = 0; i < g_aether.num_nebulas; ++i) {
+        int nx = i == 0 ? zen_range(&rng, 68, 126) : zen_range(&rng, 128, 176);
+        int ny = zen_range(&rng, 72, 132);
+        g_aether.nebulas[i] = (aether_nebula_t){
+            .x = nx * 256,
+            .y = ny * 256,
+            .radius = (uint16_t)zen_range(&rng, 38, 52),
+            .pad_kind = (uint8_t)(zen_next(&rng) % 3U),
+            .density = (uint8_t)zen_range(&rng, 3, 6),
+            .pitch_shift = k_zen_neb_pitch[zen_next(&rng) % 4U],
+            .level = (uint8_t)zen_range(&rng, 155, 190),
+            .color565 = k_zen_ncol[(zen_next(&rng) + i) % 4U]
+        };
+    }
+
+    /* 6. 1 to 3 gentle harp/chime Resonator Lines (long serene tails) */
+    g_aether.num_resonators = (uint8_t)zen_range(&rng, 1, 3);
+    for (unsigned i = 0; i < g_aether.num_resonators; ++i) {
+        int x1 = i == 0 ? zen_range(&rng, 26, 62)
+               : (i == 1 ? zen_range(&rng, 132, 162) : zen_range(&rng, 64, 96));
+        int y1 = i == 0 ? zen_range(&rng, 52, 86)
+               : (i == 1 ? zen_range(&rng, 150, 184) : zen_range(&rng, 114, 144));
+        int x2 = x1 + zen_range(&rng, 56, 82);
+        if (x2 > 218) x2 = 218;
+        int y2 = y1 + zen_range(&rng, -26, 22);
+        if (y2 < 34) y2 = 34;
+        if (y2 > 188) y2 = 188;
+        g_aether.resonators[i] = (aether_resonator_t){
+            .x1 = x1 * 256, .y1 = y1 * 256,
+            .x2 = x2 * 256, .y2 = y2 * 256,
+            .harmonicity_q4 = k_zen_harm[zen_next(&rng) % 4U],
+            .mod_index = (uint8_t)zen_range(&rng, 34, 78),
+            .release_sec_q4 = (uint8_t)zen_range(&rng, 108, 154),
+            .level = (uint8_t)zen_range(&rng, 155, 186),
+            .octave_offset = (int8_t)(i == 2 ? -1 : 0),
+            .color565 = k_zen_rcol[(zen_next(&rng) + i) % 4U]
+        };
+    }
+
+    /* 7. 2 or 3 slow drifting firefly Particles */
+    g_aether.num_particles = (uint8_t)zen_range(&rng, 2, 3);
+    for (unsigned i = 0; i < g_aether.num_particles; ++i) {
+        int px = zen_range(&rng, 44, 196);
+        int py = zen_range(&rng, 52, 174);
+        int vx = zen_range(&rng, 16, 30) * ((zen_next(&rng) & 1U) ? 1 : -1);
+        int vy = zen_range(&rng, 14, 26) * ((zen_next(&rng) & 1U) ? 1 : -1);
+        g_aether.particles[i] = (aether_particle_t){
+            .x = px * 256, .y = py * 256,
+            .vx = vx * 256, .vy = vy * 256,
+            .radius = 3,
+            .voice_enabled = (uint8_t)(i < 2U ? 1U : 0U),
+            .octave_offset = (int8_t)(i == 1U ? 1 : 0),
+            .level = (uint8_t)zen_range(&rng, 50, 68),
+            .active = 1,
+            .color565 = i == 0 ? 0xFFE8 : (i == 1 ? 0xBFFF : 0xF5FF)
+        };
+        for (unsigned k = 0; k < AETHER_TRAIL_LEN; ++k) {
+            g_aether.particles[i].trail_x[k] = (uint8_t)px;
+            g_aether.particles[i].trail_y[k] = (uint8_t)py;
+        }
+    }
+}
+
 void aether_fm1_init(void) {
     init_tables();
     memset(s_tape_l, 0xFF, sizeof s_tape_l); /* 0xFF = u-law silence (0) */

@@ -79,8 +79,11 @@ static uint8_t s_selected_obj; /* 0..num_planets-1, then nebulas, then resonator
 static uint32_t s_prev_keys;
 static uint32_t s_prev_buttons;
 static uint32_t s_last_phys_ms;
+static uint32_t s_arp_press_ms;
+static uint32_t s_zen_count;
 static uint16_t s_last_battery;
 static uint8_t s_arp_led_ticks;
+static uint8_t s_arp_long_fired;
 static uint8_t s_toast_ticks;
 static char s_toast_msg[18];
 
@@ -482,7 +485,7 @@ static void build_page_tiles(knob_tile_t t[4]) {
         t[0].label = "K1 SCAL"; t[0].cur = g_aether.scale; t[0].max = AETHER_SCALE_COUNT - 1;
         strcpy(t[0].val, k_scale_short[g_aether.scale % AETHER_SCALE_COUNT]);
         t[1].label = "K2 PRST"; t[1].cur = g_aether.preset_id; t[1].max = AETHER_PRESET_COUNT - 1;
-        strcpy(t[1].val, k_preset_short[g_aether.preset_id % AETHER_PRESET_COUNT]);
+        strcpy(t[1].val, g_aether.zen_seed ? "ZEN RND" : k_preset_short[g_aether.preset_id % AETHER_PRESET_COUNT]);
         t[2].label = "K3 SHAM"; t[2].cur = g_aether.shimmer_amount; t[2].max = 255; fmt_pct(t[2].val, t[2].cur, 255);
         t[3].label = "K4 ECOS"; t[3].cur = g_aether.frip_eco_send;  t[3].max = 255; fmt_pct(t[3].val, t[3].cur, 255);
     }
@@ -678,7 +681,7 @@ static void render_env_band(void) {
 
     draw_text(8, 162, "KEYS: PLAY VOICE + LAUNCH PART", COL_DIM);
     draw_text(8, 176, "ALGO: SCALE   PRESET: SCENE", COL_DIM);
-    draw_text(8, 190, "ARP: PULSE    EDIT: MOVE OBJS", COL_DIM);
+    draw_text(8, 190, "ARP: PULSE  HOLD ARP: ZEN RND", COL_DIM);
 }
 
 static void render_diag_band(void) {
@@ -719,10 +722,11 @@ static void render_diag_band(void) {
  * FLASH PERSISTENCE (COMPACT SNAPSHOT IN USER FLASH SECTOR 0)
  * ============================================================================ */
 
-#define AETHER_FLASH_MAGIC 0xAE74E202U
+#define AETHER_FLASH_MAGIC 0xAE74E203U
 
 typedef struct {
     uint32_t magic;
+    uint32_t zen_seed;
     uint8_t preset_id, scale, play_voice, gravity_q6;
     uint8_t time_scale_q6, friction, shimmer_mix, shimmer_decay;
     uint8_t shimmer_amount, shimmer_freeze, frip_rec, frip_decay;
@@ -748,6 +752,7 @@ int aether_ui_save_flash(void) {
     aether_flash_record_t rec;
     memset(&rec, 0, sizeof rec);
     rec.magic = AETHER_FLASH_MAGIC;
+    rec.zen_seed = g_aether.zen_seed;
     rec.preset_id = g_aether.preset_id;
     rec.scale = g_aether.scale;
     rec.play_voice = g_aether.play_voice;
@@ -780,7 +785,8 @@ int aether_ui_load_flash(void) {
     if (fm1_flash_read(0U, &rec, sizeof rec) != FM1_FLASH_OK) return -1;
     if (rec.magic != AETHER_FLASH_MAGIC || rec.checksum != record_checksum(&rec)) return -1;
 
-    aether_fm1_load_preset(rec.preset_id);
+    if (rec.zen_seed != 0U) aether_fm1_randomize_meditative(rec.zen_seed);
+    else aether_fm1_load_preset(rec.preset_id);
     g_aether.scale = rec.scale % AETHER_SCALE_COUNT;
     g_aether.play_voice = rec.play_voice % AETHER_VOICE_COUNT;
     g_aether.gravity_q6 = rec.gravity_q6;
@@ -944,15 +950,34 @@ void aether_ui_init(void) {
     s_prev_keys = 0;
     s_prev_buttons = 0;
     s_arp_led_ticks = 0;
+    s_arp_press_ms = 0;
+    s_arp_long_fired = 0;
+    s_zen_count = 1U;
     s_toast_ticks = 0;
     s_toast_msg[0] = '\0';
     s_last_phys_ms = fm1_millis();
+}
+
+static void trigger_zen_random(uint32_t now) {
+    s_zen_count++;
+    uint32_t seed = now ^ (g_aether.sim_ticks * 2654435761U) ^ g_aether.prng_state ^ (s_zen_count * 0x9E3779B9U);
+    if (seed == 0U) seed = 0xAE741978U;
+    aether_fm1_randomize_meditative(seed);
+    clamp_selected_obj();
+    s_arp_led_ticks = 18U;
+    char msg[18];
+    strcpy(msg, "ZEN ");
+    strcat(msg, k_scale_short[g_aether.scale % AETHER_SCALE_COUNT]);
+    strcat(msg, " ");
+    strcat(msg, k_voice_short[g_aether.play_voice % AETHER_VOICE_COUNT]);
+    show_toast(msg);
 }
 
 void aether_ui_control_tick(void) {
     struct fm1_controls ctrl;
     fm1_controls_read(&ctrl);
     s_last_battery = ctrl.battery;
+    uint32_t now = fm1_millis();
 
     /* Physical MASTER potentiometer (ADC 0..1023 -> 0..127) */
     uint8_t master = (uint8_t)(ctrl.knob >> 3);
@@ -971,6 +996,7 @@ void aether_ui_control_tick(void) {
 
     /* 2. 14 panel buttons matching the exact FM-1 faceplate */
     uint32_t pressed = ctrl.buttons & ~s_prev_buttons;
+    uint32_t released = s_prev_buttons & ~ctrl.buttons;
     uint32_t held = ctrl.buttons;
     s_prev_buttons = ctrl.buttons;
 
@@ -998,9 +1024,25 @@ void aether_ui_control_tick(void) {
         show_toast(g_aether.frip_rec ? "TAPE OVERDUB" : "TAPE HOLD");
     }
     if (pressed & (1U << BTN_ARP)) {
-        aether_fm1_kinetic_pulse();
-        s_arp_led_ticks = 8U;
-        show_toast("KINETIC PULSE");
+        if (held & (1U << BTN_HOME)) {
+            trigger_zen_random(now);
+            s_arp_long_fired = 1U;
+        } else {
+            s_arp_press_ms = now;
+            s_arp_long_fired = 0U;
+        }
+    }
+    if ((held & (1U << BTN_ARP)) && !s_arp_long_fired && (uint32_t)(now - s_arp_press_ms) >= 480U) {
+        trigger_zen_random(now);
+        s_arp_long_fired = 1U;
+    }
+    if (released & (1U << BTN_ARP)) {
+        if (!s_arp_long_fired) {
+            aether_fm1_kinetic_pulse();
+            s_arp_led_ticks = 8U;
+            show_toast("KINETIC PULSE");
+        }
+        s_arp_long_fired = 0U;
     }
     if (pressed & (1U << BTN_SEQ)) {
         g_aether.shimmer_freeze = (uint8_t)!g_aether.shimmer_freeze;
@@ -1065,7 +1107,6 @@ void aether_ui_control_tick(void) {
     fm1_led_set(BTN_SAVE,     s_toast_ticks > 0U && s_toast_msg[0] == 'F');
 
     /* 5. Step 2D physics at bounded 30 Hz (~33 ms interval) on control task */
-    uint32_t now = fm1_millis();
     if ((uint32_t)(now - s_last_phys_ms) >= 33U) {
         s_last_phys_ms = now;
         aether_fm1_physics_step();

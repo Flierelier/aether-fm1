@@ -266,14 +266,16 @@ typedef struct {
     uint32_t overloads_prevented;
     uint32_t sim_ticks;
     uint32_t prng_state;
+    uint32_t zen_seed;          /* 0 = factory preset, nonzero = reproducible Zen Random world */
 } aether_state_t;
 
 /* Global state instance (static BSS, zero heap allocation) */
 extern aether_state_t g_aether;
 
-/* Initialization & presets (control task only) */
+/* Initialization, presets & meditative Zen Randomizer (control task only) */
 void aether_fm1_init(void);
 void aether_fm1_load_preset(uint8_t preset_id);
+void aether_fm1_randomize_meditative(uint32_t seed);
 
 /* 30 Hz physics update (runs on control task, NEVER inside audio IRQ!) */
 void aether_fm1_physics_step(void);
