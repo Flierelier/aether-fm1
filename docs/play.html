@@ -1,0 +1,1474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AETHER-FM1 — Play in Browser (Live Hardware Firmware)</title>
+<meta name="description" content="Play AETHER-FM1 live in your browser: the real compiled C firmware running in WebAssembly at 44.1 kHz with the 240×240 2D gravity physics screen, 8 Brian Eno presets, Zen Random, Frippertronics tape loops, Stereo Chorus, Ping-Pong Delay & Shimmer Reverb.">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070b14;
+    --surface: #0e1626;
+    --surface2: #141f35;
+    --border: #23324d;
+    --text: #e6eef9;
+    --muted: #8ea3c2;
+    --accent: #38bdf8;
+    --amber: #f59e0b;
+    --cyan: #22d3ee;
+    --emerald: #34d399;
+    --rose: #fb7185;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; }
+  body {
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(ellipse 80% 45% at 50% 0%, rgba(56,189,248,.13), transparent 65%),
+      radial-gradient(ellipse 60% 40% at 85% 95%, rgba(167,139,250,.09), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Top Header */
+  .topbar {
+    max-width: 1180px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 16px 20px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-orb {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 32%, #fde68a, #f59e0b 52%, #b45309 100%);
+    box-shadow: 0 0 18px rgba(245,158,11,.45), 0 0 0 4px rgba(56,189,248,.16);
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    color: #fff;
+    line-height: 1.1;
+  }
+  .brand small {
+    display: block;
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill-link, .ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    font: 600 12px/1.1 inherit;
+    cursor: pointer;
+    transition: background .14s, border-color .14s, transform .08s, box-shadow .14s;
+  }
+  .pill-link:hover, .ctrl-btn:hover {
+    background: var(--surface2);
+    border-color: #3b5278;
+  }
+  .ctrl-btn:active { transform: translateY(1px); }
+  .ctrl-btn:disabled { opacity: .45; cursor: default; }
+  .ctrl-btn.primary {
+    background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+    color: #05131f;
+    border-color: #38bdf8;
+    font-weight: 700;
+    box-shadow: 0 0 18px rgba(56,189,248,.28);
+  }
+  .ctrl-btn.primary:hover {
+    background: linear-gradient(135deg, #38bdf8, #7dd3fc);
+  }
+  .ctrl-btn.audio-live {
+    background: rgba(52,211,153,.14);
+    border-color: rgba(52,211,153,.55);
+    color: #a7f3d0;
+    box-shadow: 0 0 14px rgba(52,211,153,.18);
+  }
+  .ctrl-btn.zen {
+    border-color: rgba(167,139,250,.45);
+    color: #ddd6fe;
+  }
+  .ctrl-btn.zen:hover {
+    background: rgba(167,139,250,.15);
+    border-color: var(--violet);
+  }
+  .ctrl-btn.active {
+    border-color: var(--accent);
+    background: rgba(56,189,248,.16);
+    color: #e0f2fe;
+  }
+
+  /* Main Container */
+  main {
+    max-width: 1180px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 6px 20px 30px;
+    flex: 1;
+  }
+
+  /* Quick Performance Bar */
+  .perf-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    background: rgba(14,22,38,.82);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+  }
+  .perf-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .perf-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--border);
+    margin: 0 4px;
+  }
+  .preset-select {
+    background: #0a101d;
+    color: var(--text);
+    border: 1px solid #304466;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: 600 12px/1.2 inherit;
+    min-width: 185px;
+  }
+  .meter-wrap {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .meter-bar {
+    width: 72px;
+    height: 8px;
+    border-radius: 99px;
+    background: #0a101d;
+    border: 1px solid #24344f;
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #34d399, #38bdf8 70%, #f59e0b 95%);
+    transition: width 45ms linear;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+    display: inline-block;
+  }
+  .status-dot.ready { background: #38bdf8; box-shadow: 0 0 8px rgba(56,189,248,.65); }
+  .status-dot.live { background: #34d399; box-shadow: 0 0 10px rgba(52,211,153,.8); }
+
+  /* Hardware Faceplate Chassis */
+  .device-scroll {
+    overflow-x: auto;
+    padding: 4px 2px 14px;
+    scrollbar-width: thin;
+    scrollbar-color: #334a6b #0a101d;
+  }
+  .fm1-chassis {
+    container-type: inline-size;
+    position: relative;
+    width: 100%;
+    min-width: 760px;
+    aspect-ratio: 1000 / 624;
+    border-radius: 2.4%;
+    border: 1px solid #3b4b63;
+    background:
+      radial-gradient(ellipse at 42% 28%, rgba(56,189,248,.07), transparent 55%),
+      linear-gradient(145deg, #252f40 0%, #171f2e 45%, #111826 100%);
+    box-shadow:
+      inset 0 1px 1px rgba(255,255,255,.15),
+      inset 0 -5px 0 #0a0f18,
+      0 6px 0 #050810,
+      0 24px 55px rgba(0,0,0,.62);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .screw {
+    position: absolute;
+    width: .75%;
+    height: 1.2%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #5b6d85, #18202c 70%);
+    box-shadow: 0 1px 1px rgba(255,255,255,.16);
+  }
+  .screw.tl { left: 1.9%; top: 2.8%; }
+  .screw.tr { right: 1.9%; top: 2.8%; }
+  .screw.bl { left: 1.9%; bottom: 2.8%; }
+  .screw.br { right: 1.9%; bottom: 2.8%; }
+
+  .chassis-brand {
+    position: absolute;
+    left: 4.8%;
+    top: 2.7%;
+    font: 800 1.25cqw/1 "SF Mono", Consolas, Menlo, monospace;
+    letter-spacing: .16em;
+    color: #e2ecf8;
+  }
+  .chassis-brand span {
+    font-weight: 500;
+    font-size: .82cqw;
+    color: #38bdf8;
+    margin-left: .9cqw;
+    letter-spacing: .12em;
+  }
+  .chassis-sub {
+    position: absolute;
+    right: 4.8%;
+    top: 2.8%;
+    font: 600 .78cqw/1 "SF Mono", Consolas, Menlo, monospace;
+    letter-spacing: .16em;
+    color: #7c93b5;
+  }
+
+  /* 240x240 TFT Display */
+  .screen-bezel {
+    position: absolute;
+    left: 29.2%;
+    top: 7.05%;
+    width: 25.6%;
+    height: 41.03%;
+    padding: .75%;
+    border-radius: 2%;
+    background: #06090f;
+    border: 1px solid #2b3a54;
+    box-shadow:
+      0 0 24px rgba(56,189,248,.1),
+      inset 0 2px 8px rgba(0,0,0,.9);
+  }
+  #sim-screen {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #04070d;
+    border-radius: 1%;
+  }
+  .screen-overlay {
+    position: absolute;
+    inset: 4%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: rgba(6,10,18,.88);
+    color: #cbd5e1;
+    font: 600 1.1cqw/1.6 system-ui, sans-serif;
+    border-radius: 2%;
+    gap: .5cqw;
+  }
+  .screen-overlay strong { color: #38bdf8; font-size: 2.2cqw; letter-spacing: .12em; }
+  .screen-overlay[hidden] { display: none; }
+  .screen-caption {
+    position: absolute;
+    top: 48.9%;
+    left: 29.2%;
+    width: 25.6%;
+    display: flex;
+    justify-content: space-between;
+    font: 600 .66cqw/1 "SF Mono", Consolas, Menlo, monospace;
+    letter-spacing: .12em;
+    color: #7890b2;
+  }
+
+  /* Rotary Encoders */
+  .encoder {
+    position: absolute;
+    width: 8.2%;
+    height: 8%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    z-index: 3;
+  }
+  .encoder .enc-label {
+    position: absolute;
+    bottom: calc(100% + 1.05cqw);
+    left: -18%;
+    right: -18%;
+    font: 700 .98cqw/1 "SF Mono", Consolas, Menlo, monospace;
+    color: #d7e4f5;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  .encoder .enc-sub {
+    position: absolute;
+    top: calc(100% + .45cqw);
+    left: -24%;
+    right: -24%;
+    font: 600 .66cqw/1.1 system-ui, sans-serif;
+    color: #7f97b8;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .encoder .dial {
+    display: block;
+    position: relative;
+    width: 60%;
+    height: 100%;
+    margin: 0 auto;
+    padding: 0;
+    border: 2px solid var(--ring, #354761);
+    border-radius: 50%;
+    background: radial-gradient(circle at 36% 28%, #526278 0%, #2b3749 48%, #161e2b 82%, #0d131d 100%);
+    box-shadow:
+      0 .38cqw .55cqw rgba(0,0,0,.65),
+      inset 0 .12cqw .18cqw rgba(255,255,255,.22);
+    cursor: ns-resize;
+    touch-action: none;
+  }
+  .encoder .dial:hover {
+    filter: brightness(1.14);
+    box-shadow: 0 0 .9cqw var(--ring-glow, rgba(56,189,248,.35)), 0 .38cqw .55cqw rgba(0,0,0,.65);
+  }
+  .dial i {
+    position: absolute;
+    left: calc(50% - 1px);
+    top: 8%;
+    width: 2px;
+    height: 28%;
+    border-radius: 1px;
+    background: var(--ring, #e2f1ff);
+    transform-origin: 50% 152%;
+    transform: rotate(var(--angle, 0deg));
+    box-shadow: 0 0 .35cqw var(--ring, #38bdf8);
+  }
+  .detents {
+    position: absolute;
+    left: -10%;
+    right: -10%;
+    top: calc(100% + .25cqw);
+    display: flex;
+    justify-content: center;
+    gap: .45cqw;
+    opacity: 0;
+    transition: opacity .12s;
+    z-index: 5;
+  }
+  .encoder:hover .detents, .encoder:focus-within .detents { opacity: 1; }
+  .encoder:hover .enc-sub, .encoder:focus-within .enc-sub { opacity: 0; }
+  .detents button {
+    width: 2.5cqw;
+    height: 1.75cqw;
+    margin: 0;
+    padding: 0;
+    font: 700 1.2cqw/1 system-ui;
+    border: 1px solid #486184;
+    border-radius: .35cqw;
+    background: #141f33;
+    color: #dce9fa;
+    cursor: pointer;
+  }
+  .detents button:hover { background: #223554; }
+
+  /* Panel Buttons */
+  .panel-button {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .18cqw;
+    margin: 0;
+    padding: 0;
+    border: 1px solid #162030;
+    border-top-color: rgba(186,210,242,.28);
+    border-radius: .65cqw;
+    color: #d7e3f4;
+    background: linear-gradient(180deg, #303d52, #222d3f);
+    box-shadow:
+      0 .32cqw 0 #0c121d,
+      0 .45cqw .55cqw rgba(0,0,0,.45),
+      inset 0 .12cqw .12cqw rgba(255,255,255,.1);
+    font: 700 .96cqw/1.1 "SF Mono", Consolas, Menlo, monospace;
+    letter-spacing: .02em;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .panel-button small {
+    font: 600 .56cqw/1 system-ui, sans-serif;
+    color: #8ba3c4;
+    letter-spacing: 0;
+  }
+  .panel-button:hover {
+    background: linear-gradient(180deg, #3c4d67, #2b3950);
+    border-color: #5b78a1;
+  }
+  .panel-button[data-button="12"] { color: #86efac; }
+  .panel-button[data-button="13"] { color: #fda4af; }
+  .panel-button[data-button="10"] { color: #fde68a; }
+  .panel-button[data-button="11"] { color: #7dd3fc; }
+  .panel-button.lit {
+    background: linear-gradient(180deg, #1d4e66, #14394c);
+    color: #e0f7ff;
+    border-color: #38bdf8;
+    box-shadow: 0 0 .95cqw rgba(56,189,248,.42), 0 .28cqw 0 #0a1a24;
+  }
+  .panel-button.lit small { color: #bae6fd; }
+  .panel-button[data-button="12"].lit {
+    background: linear-gradient(180deg, #166534, #14532d);
+    border-color: #4ade80;
+    box-shadow: 0 0 .95cqw rgba(74,222,128,.48), 0 .28cqw 0 #082012;
+  }
+  .panel-button[data-button="13"].lit {
+    background: linear-gradient(180deg, #9f1239, #881337);
+    border-color: #fb7185;
+    box-shadow: 0 0 .95cqw rgba(251,113,133,.5), 0 .28cqw 0 #2b0712;
+  }
+  .panel-button.held {
+    transform: translateY(.22cqw);
+    box-shadow: 0 .1cqw 0 #0c121d, inset 0 .2cqw .4cqw rgba(0,0,0,.5);
+  }
+  .panel-button.latched {
+    outline: 2px solid #fde047;
+    outline-offset: 2px;
+  }
+
+  /* 27-Key Pill Keyboard */
+  .keyboard {
+    position: absolute;
+    left: 3.6%;
+    top: 53.2%;
+    width: 92.8%;
+    height: 41.2%;
+    border-radius: 1.1cqw;
+    border: 1px solid #0b111b;
+    background: linear-gradient(180deg, #0d1320, #121a29);
+    box-shadow: inset 0 .35cqw .6cqw rgba(0,0,0,.6), 0 .1cqw 0 rgba(148,179,221,.15);
+  }
+  .piano-key {
+    position: absolute;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 0;
+    border: 1px solid #0a0f18;
+    border-radius: 2.3cqw;
+    width: 4.35%;
+    cursor: pointer;
+    touch-action: none;
+    color: #93accb;
+  }
+  .piano-key.white {
+    top: 47%;
+    height: 45%;
+    background: linear-gradient(110deg, #33435a, #243144 58%, #1a2434);
+    box-shadow: inset .15cqw 0 .25cqw rgba(196,218,247,.2), 0 .38cqw .42cqw rgba(0,0,0,.6);
+  }
+  .piano-key.black {
+    top: 6%;
+    height: 37%;
+    width: 4.1%;
+    background: linear-gradient(110deg, #212c3e, #161f2d 58%, #101722);
+    box-shadow: inset .12cqw 0 .2cqw rgba(148,179,221,.14), 0 .35cqw .4cqw rgba(0,0,0,.65);
+  }
+  .piano-key > i {
+    position: absolute;
+    left: calc(50% - 1px);
+    width: 2px;
+    top: 15%;
+    height: 40%;
+    border-radius: 1px;
+    background: #4e6685;
+  }
+  .piano-key .note-lbl {
+    position: absolute;
+    bottom: 22%;
+    left: -12%;
+    right: -12%;
+    font: 700 .72cqw/1 "SF Mono", Consolas, Menlo, monospace;
+    color: #b7cbe6;
+  }
+  .piano-key .kb-lbl {
+    position: absolute;
+    bottom: 7%;
+    left: -12%;
+    right: -12%;
+    font: 600 .62cqw/1 "SF Mono", Consolas, Menlo, monospace;
+    color: #647ea1;
+  }
+  .piano-key.black .note-lbl { bottom: 24%; font-size: .62cqw; }
+  .piano-key.black .kb-lbl { bottom: 7%; font-size: .56cqw; }
+  .piano-key:hover {
+    border-color: #60a5fa;
+    filter: brightness(1.18);
+  }
+  .piano-key.held {
+    background: linear-gradient(180deg, #0284c7, #0369a1);
+    transform: translate(-50%, .22cqw);
+    box-shadow: 0 0 1cqw rgba(56,189,248,.5), inset 0 .2cqw .35cqw rgba(0,0,0,.35);
+  }
+  .piano-key.lit > i, .piano-key.held > i {
+    background: #7dd3fc;
+    box-shadow: 0 0 .7cqw #38bdf8;
+  }
+  .piano-key.held .note-lbl, .piano-key.held .kb-lbl { color: #fff; }
+
+  /* Status & Tips */
+  .status-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    margin-top: 2px;
+    background: rgba(14,22,38,.72);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 12px;
+    color: #b8cae3;
+  }
+  .tips-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .tip-card {
+    background: rgba(14,22,38,.72);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 15px;
+  }
+  .tip-card h3 {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    color: #e2efff;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tip-card p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #354969;
+    background: #0b1220;
+    color: #dbeafe;
+    font: 600 11px/1.3 "SF Mono", Consolas, Menlo, monospace;
+  }
+
+  @media (max-width: 860px) {
+    .tips-grid { grid-template-columns: 1fr; }
+    .meter-wrap { margin-left: 0; }
+  }
+  @media (hover: none) {
+    .detents { opacity: 1; }
+    .encoder .enc-sub { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-orb" aria-hidden="true"></div>
+    <div>
+      <h1>AETHER-FM1</h1>
+      <small>Live M-VAVE FM-1 Hardware Firmware · WebAssembly 44.1 kHz</small>
+    </div>
+  </div>
+  <nav class="nav-links" aria-label="Links">
+    <a class="pill-link" href="index.html">📖 English Manual</a>
+    <a class="pill-link" href="flash.html">⚡ Flash to FM-1</a>
+    <a class="pill-link" href="https://github.com/Flierelier/aether-fm1" target="_blank" rel="noopener">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div class="perf-bar">
+    <div class="perf-group">
+      <button id="btn-audio" class="ctrl-btn primary" disabled>▶ Start Audio</button>
+      <select id="preset-select" class="preset-select" disabled aria-label="Brian Eno Ambient Presets">
+        <option value="0">1/8 Evening Star</option>
+        <option value="1">2/8 Music for Airports</option>
+        <option value="2">3/8 Discreet Music</option>
+        <option value="3">4/8 Apollo: Ascent</option>
+        <option value="4">5/8 Plateaux of Mirror</option>
+        <option value="5">6/8 On Land</option>
+        <option value="6">7/8 Hirajoshi Shrine</option>
+        <option value="7">8/8 Thursday / Drift</option>
+      </select>
+    </div>
+    <div class="perf-sep"></div>
+    <div class="perf-group">
+      <button id="btn-zen" class="ctrl-btn zen" disabled title="Generate a calm meditative ambient world (HOME + ARP)">✨ Zen Random</button>
+      <button id="btn-drone" class="ctrl-btn" disabled title="Trigger a manual timed Drone Planet swell (SEL)">🌙 Drone Swell</button>
+      <button id="btn-freeze" class="ctrl-btn" disabled title="Toggle infinite Shimmer Reverb Freeze (SEQ)">❄ Freeze</button>
+      <button id="btn-still" class="ctrl-btn" disabled title="Toggle Space Run / Stillness (PLAY)">◯ Stillness</button>
+      <button id="btn-wipe" class="ctrl-btn" disabled title="Progressive Frippertronics Tape Wipe (SAVE)">↻ Wipe Tape</button>
+      <button id="btn-midi" class="ctrl-btn" disabled title="Connect a USB or Bluetooth MIDI keyboard">🎹 MIDI</button>
+      <select id="midi-port" class="preset-select" style="min-width:140px" hidden aria-label="MIDI Input Port"></select>
+    </div>
+    <div class="meter-wrap">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="audio-state">Loading WASM…</span>
+      <div class="meter-bar" title="Stereo Output Level"><div id="meter-fill" class="meter-fill"></div></div>
+    </div>
+  </div>
+
+  <div class="device-scroll" tabindex="0" aria-label="Interactive M-VAVE FM-1 Hardware Panel">
+    <div id="fm1-chassis" class="fm1-chassis">
+      <i class="screw tl"></i><i class="screw tr"></i><i class="screw bl"></i><i class="screw br"></i>
+      <div class="chassis-brand">M-VAVE FM-1 <span>AETHER-FM1</span></div>
+      <span class="chassis-sub">2D ACOUSTIC PHYSICS · FRIPPERTRONICS</span>
+
+      <div class="screen-bezel">
+        <canvas id="sim-screen" width="240" height="240" aria-label="AETHER-FM1 240x240 TFT Display"></canvas>
+        <div id="screen-overlay" class="screen-overlay">
+          <strong>AETHER-FM1</strong>
+          <span>Loading compiled firmware…</span>
+        </div>
+      </div>
+      <div class="screen-caption">
+        <span>32-BIT SRAM DSP</span>
+        <span>CHORUS · PING-PONG · SHIMMER</span>
+      </div>
+
+      <div id="fm1-keyboard" class="keyboard" aria-label="27-Key FM-1 Keyboard"></div>
+    </div>
+  </div>
+
+  <div class="status-line">
+    <span id="status-text">Booting real AETHER-FM1 WebAssembly firmware…</span>
+    <span>Click any key, press <strong>Start Audio</strong>, or play with your computer / MIDI keyboard</span>
+  </div>
+
+  <div class="tips-grid">
+    <div class="tip-card">
+      <h3>🎹 Soft Keys &amp; Manual Timed Drones</h3>
+      <p><strong>Short tap</strong> any key (or computer keys <kbd>Z</kbd>–<kbd>M</kbd> / <kbd>Q</kbd>–<kbd>T</kbd>) to play a soft felt/harp/choir note and launch a drifting firefly. <strong>Hold any key ≥ 0.25 s</strong> to blossom a timed Drone Planet tuned to that note, fading slowly back into silence.</p>
+    </div>
+    <div class="tip-card">
+      <h3>🎛 Knobs, Pages &amp; FX2 (Chorus + Ping-Pong)</h3>
+      <p>Drag encoders up/down or use the mouse wheel. Press <kbd>FX</kbd> once for <strong>FX1</strong> (Shimmer &amp; Tape) and twice for <strong>FX2</strong> (Stereo Chorus &amp; 16-bit Ping-Pong Delay). Press <kbd>EDIT</kbd> to move planets, nebulas &amp; strings live on the 2D screen.</p>
+    </div>
+    <div class="tip-card">
+      <h3>✨ Zen Random, Stillness &amp; Combos</h3>
+      <p>Hold <kbd>ARP</kbd> for 0.5 s (or click <strong>✨ Zen Random</strong>) for endless peaceful worlds. Press <kbd>PLAY</kbd> for <strong>STILLNESS</strong> (pure silence with distant reverb memory). Right-click or <kbd>Shift</kbd>-click any button to latch it for combos like <kbd>HOME</kbd>+<kbd>SAVE</kbd>.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+   * 1. Portable WASM Core (runs identically on main thread and AudioWorklet)
+   * ========================================================================= */
+  function createCoreFactory() {
+    return class AetherCore {
+      constructor(wasmBytes, savedFlash, snapshot) {
+        this.c = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes), {}).exports;
+        const c = this.c;
+        c._initialize();
+        if (snapshot) {
+          if (snapshot.byteLength > c.memory.buffer.byteLength) {
+            c.memory.grow((snapshot.byteLength - c.memory.buffer.byteLength) / 65536);
+          }
+          new Uint8Array(c.memory.buffer).set(new Uint8Array(snapshot));
+        } else {
+          const validFlash = savedFlash && savedFlash.length === 536576;
+          if (validFlash) {
+            new Uint8Array(c.memory.buffer, c.sim_flash(), 536576).set(savedFlash);
+          }
+          c.sim_boot(validFlash ? 0 : 1);
+          c.sim_control(3, 0, 820); // Comfortable ~80% master volume
+        }
+        this.lastFrame = -1;
+        this.lastFlash = -1;
+      }
+
+      command(msg) {
+        const c = this.c;
+        switch (msg.type) {
+          case 'control':
+            c.sim_control(msg.kind, msg.index, msg.value);
+            break;
+          case 'preset':
+            c.sim_preset(msg.index);
+            break;
+          case 'zen':
+            // Hold HOME (8) + tap ARP (10) triggers real Zen Meditative Randomizer in firmware
+            c.sim_control(0, 8, 1);
+            c.sim_control(0, 10, 1);
+            c.sim_control(0, 10, 0);
+            c.sim_control(0, 8, 0);
+            break;
+          case 'tap':
+            c.sim_control(0, msg.button, 1);
+            c.sim_control(0, msg.button, 0);
+            break;
+          case 'release':
+            c.sim_release();
+            break;
+          case 'panic':
+            c.sim_panic();
+            break;
+          case 'midi':
+            if (msg.data && msg.data.length > 0 && msg.data.length <= 1024) {
+              new Uint8Array(c.memory.buffer, c.sim_file(), msg.data.length).set(msg.data);
+              c.sim_midi(msg.data.length);
+            }
+            break;
+          case 'tick': {
+            const n = Math.min(32, msg.blocks >>> 0);
+            for (let i = 0; i < n; i++) c.sim_render();
+            break;
+          }
+        }
+      }
+
+      frame(force = false) {
+        const c = this.c;
+        const state = new Uint8Array(c.memory.buffer, c.sim_state(), 225).slice();
+        const out = { type: 'frame', state };
+        const rev = c.sim_frame_revision();
+        if (force || rev !== this.lastFrame) {
+          const changed = c.sim_frame_changes();
+          const bands = (force || this.lastFrame < 0) ? 32767 : changed;
+          const src = new Uint16Array(c.memory.buffer, c.sim_pixels(), 57600);
+          if (bands === 32767) {
+            out.pixels = src.slice();
+          } else {
+            let count = 0;
+            for (let b = bands; b; b &= b - 1) count++;
+            out.pixels = new Uint16Array(count * 3840);
+            for (let band = 0, at = 0; band < 15;) {
+              if (!(bands & (1 << band))) { band++; continue; }
+              const first = band;
+              while (band < 15 && (bands & (1 << band))) band++;
+              const run = src.subarray(first * 3840, band * 3840);
+              out.pixels.set(run, at);
+              at += run.length;
+            }
+          }
+          out.pixelBands = bands;
+          this.lastFrame = rev;
+        }
+        const flashRev = c.sim_flash_revision();
+        if (flashRev !== this.lastFlash) {
+          out.flash = new Uint8Array(c.memory.buffer, c.sim_flash(), 536576).slice();
+          this.lastFlash = flashRev;
+        }
+        return out;
+      }
+    };
+  }
+
+  function workletMain(coreFactory) {
+    const AetherCore = coreFactory();
+    class AetherProcessor extends AudioWorkletProcessor {
+      constructor(options) {
+        super();
+        const cfg = options.processorOptions;
+        this.core = new AetherCore(cfg.wasm, cfg.flash, cfg.snapshot);
+        this.c = this.core.c;
+        this.blockFrames = this.c.sim_block_frames();
+        this.pos = this.blockFrames;
+        this.frac = 0;
+        this.ratio = 44100 / sampleRate;
+        this.publishCount = 0;
+        this.a = new Float32Array(2);
+        this.b = new Float32Array(2);
+        this.resetAudio();
+        this.port.onmessage = (e) => this.onMsg(e.data);
+        this.publish(true);
+        this.port.postMessage({ type: 'ready' });
+      }
+      render() {
+        this.audioPtr = this.c.sim_render();
+        this.pos = 0;
+        if (!this.buf || this.buf.buffer !== this.c.memory.buffer) {
+          this.buf = new Float32Array(this.c.memory.buffer, this.audioPtr, this.blockFrames * 2);
+        }
+      }
+      next(dst) {
+        if (this.pos === this.blockFrames) this.render();
+        const i = this.pos++ * 2;
+        dst[0] = this.buf[i];
+        dst[1] = this.buf[i + 1];
+      }
+      resetAudio() {
+        this.pos = this.blockFrames;
+        this.frac = 0;
+        this.next(this.a);
+        this.next(this.b);
+      }
+      onMsg(msg) {
+        this.core.command(msg);
+        if (msg.type === 'panic') this.resetAudio();
+        this.publish(false);
+      }
+      publish(force) {
+        const frame = this.core.frame(force);
+        const xfer = [];
+        for (const v of Object.values(frame)) {
+          if (ArrayBuffer.isView(v)) xfer.push(v.buffer);
+        }
+        this.port.postMessage(frame, xfer);
+      }
+      process(_inputs, outputs) {
+        const out = outputs[0];
+        if (!out || !out[0]) return true;
+        const left = out[0];
+        const right = out[1];
+        const len = left.length;
+        if (this.buf.buffer !== this.c.memory.buffer) {
+          this.buf = new Float32Array(this.c.memory.buffer, this.audioPtr, this.blockFrames * 2);
+        }
+        if (this.ratio === 1 && len >= 2) {
+          left[0] = this.a[0]; left[1] = this.b[0];
+          if (right) { right[0] = this.a[1]; right[1] = this.b[1]; }
+          for (let i = 2; i < len;) {
+            if (this.pos === this.blockFrames) this.render();
+            const count = Math.min(this.blockFrames - this.pos, len - i);
+            const start = this.pos * 2;
+            if (right) {
+              for (let j = 0; j < count; j++) {
+                left[i + j] = this.buf[start + j * 2];
+                right[i + j] = this.buf[start + j * 2 + 1];
+              }
+            } else {
+              for (let j = 0; j < count; j++) left[i + j] = this.buf[start + j * 2];
+            }
+            this.pos += count;
+            i += count;
+          }
+          this.next(this.a);
+          this.next(this.b);
+        } else {
+          for (let i = 0; i < len; i++) {
+            left[i] = this.a[0] + (this.b[0] - this.a[0]) * this.frac;
+            if (right) right[i] = this.a[1] + (this.b[1] - this.a[1]) * this.frac;
+            this.frac += this.ratio;
+            while (this.frac >= 1) {
+              this.frac -= 1;
+              const tmp = this.a; this.a = this.b; this.b = tmp;
+              this.next(this.b);
+            }
+          }
+        }
+        this.publishCount += len;
+        if (this.publishCount >= sampleRate / 25) {
+          this.publishCount %= Math.floor(sampleRate / 25);
+          this.publish(false);
+        }
+        return true;
+      }
+    }
+    registerProcessor('aether-fm1-engine', AetherProcessor);
+  }
+
+  const AetherCore = createCoreFactory();
+  const WORKLET_CODE = '(' + workletMain.toString() + ')(' + createCoreFactory.toString() + ');';
+  const STORAGE_KEY = 'aether.fm1.flash.v1';
+
+  /* =========================================================================
+   * 2. DOM, RGB565 Screen Renderer & State
+   * ========================================================================= */
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('sim-screen');
+  const ctx2d = canvas.getContext('2d');
+  const imgData = ctx2d.createImageData(240, 240);
+  const rgb5 = new Uint8ClampedArray(32);
+  const rgb6 = new Uint8ClampedArray(64);
+  for (let i = 0; i < 32; i++) rgb5[i] = Math.round(i * 255 / 31);
+  for (let i = 0; i < 64; i++) rgb6[i] = Math.round(i * 255 / 63);
+  for (let i = 3; i < imgData.data.length; i += 4) imgData.data[i] = 255;
+
+  let wasmBytes = null;
+  let previewCore = null;
+  let audioCtx = null;
+  let workletNode = null;
+  let gainNode = null;
+  let analyser = null;
+  let meterBuf = null;
+  let ready = false;
+  let audioOn = false;
+  let startingAudio = false;
+  let muted = false;
+  let masterVol = 80;
+  let lastState = null;
+  let midiAccess = null;
+  let midiInput = null;
+  const pendingQueue = [];
+
+  function setStatus(msg) { $('status-text').textContent = msg; }
+
+  function encodeB64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 16384) {
+      s += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    }
+    return btoa(s);
+  }
+  function decodeB64(str) {
+    return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+  }
+
+  function dispatch(msg) {
+    if (!ready) return;
+    if (startingAudio) { pendingQueue.push(msg); return; }
+    if (workletNode) {
+      workletNode.port.postMessage(msg);
+    } else if (previewCore) {
+      previewCore.command(msg);
+      applyFrame(previewCore.frame(false));
+    }
+  }
+
+  function updateUIState() {
+    $('btn-audio').disabled = !ready || startingAudio;
+    $('btn-audio').textContent = startingAudio ? 'Starting…' : audioOn ? '🔊 Sound On (Mute)' : '▶ Start Audio';
+    $('btn-audio').classList.toggle('primary', !audioOn);
+    $('btn-audio').classList.toggle('audio-live', audioOn);
+    $('status-dot').className = 'status-dot' + (audioOn ? ' live' : ready ? ' ready' : '');
+    $('audio-state').textContent = audioOn ? '44.1 kHz Live' : ready ? 'Visual Ready · Click to hear' : 'Loading WASM…';
+
+    for (const id of ['preset-select', 'btn-zen', 'btn-drone', 'btn-freeze', 'btn-still', 'btn-wipe']) {
+      $(id).disabled = !ready;
+    }
+    $('btn-midi').disabled = !ready || !navigator.requestMIDIAccess;
+    $('screen-overlay').hidden = ready;
+  }
+
+  function applyFrame(msg) {
+    if (!msg || msg.type !== 'frame') return;
+    const prev = lastState;
+    lastState = msg.state;
+
+    // 1. Update 240x240 RGB565 TFT canvas
+    if (msg.pixels) {
+      const bands = msg.pixelBands;
+      let srcIdx = 0;
+      for (let band = 0; band < 15;) {
+        if (!(bands & (1 << band))) { band++; continue; }
+        const first = band;
+        while (band < 15 && (bands & (1 << band))) band++;
+        for (let i = first * 3840; i < band * 3840; i++) {
+          const v = msg.pixels[srcIdx++];
+          const p = i * 4;
+          imgData.data[p]     = rgb5[v >> 11];
+          imgData.data[p + 1] = rgb6[(v >> 5) & 63];
+          imgData.data[p + 2] = rgb5[v & 31];
+        }
+        ctx2d.putImageData(imgData, 0, 0, 0, first * 16, 240, (band - first) * 16);
+      }
+    }
+
+    // 2. Sync Preset selector + quick button active states + hardware LEDs
+    const presetIdx = lastState[0];
+    if (presetIdx < 8 && $('preset-select').value !== String(presetIdx)) {
+      $('preset-select').value = String(presetIdx);
+    }
+    // LED indices in state[168..208]: 0..13 panel buttons, 14..40 keys
+    for (const [el, ledIdx] of ledElements) {
+      const val = lastState[168 + ledIdx];
+      if (!prev || prev[168 + ledIdx] !== val) {
+        el.classList.toggle('lit', !!val);
+      }
+    }
+    $('btn-freeze').classList.toggle('active', !!lastState[168 + 11]); // SEQ LED
+    $('btn-still').classList.toggle('active', !lastState[168 + 12]);   // PLAY LED off = Stillness
+    $('btn-drone').classList.toggle('active', !!lastState[168 + 3]);   // SEL LED on = Drone holding
+
+    // 3. Persist Flash saves (HOME + SAVE) to localStorage
+    if (msg.flash) {
+      try { localStorage.setItem(STORAGE_KEY, encodeB64(msg.flash)); } catch (_) {}
+    }
+  }
+
+  /* =========================================================================
+   * 3. Audio Startup & Handoff to AudioWorklet
+   * ========================================================================= */
+  async function ensureAudio(wantOn = true) {
+    if (!ready || startingAudio) return;
+    if (!wantOn && !workletNode) { audioOn = false; updateUIState(); return; }
+    if (workletNode) {
+      if (wantOn && audioCtx.state !== 'running') await audioCtx.resume();
+      audioOn = wantOn;
+      muted = !wantOn;
+      gainNode.gain.setTargetAtTime(audioOn ? 1 : 0, audioCtx.currentTime, 0.015);
+      updateUIState();
+      setStatus(audioOn ? 'Audio live at 44.1 kHz — play keys, hold ≥ 0.25 s for a timed Drone, or turn knobs.' : 'Audio muted (2D physics screen still running).');
+      return;
+    }
+
+    startingAudio = true;
+    muted = false;
+    updateUIState();
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || !window.AudioWorkletNode) {
+        throw new Error('This browser does not support AudioWorklet. Please use Chrome, Edge, Safari, or Firefox.');
+      }
+      audioCtx = new AC({ sampleRate: 44100, latencyHint: 'interactive' });
+      await audioCtx.resume();
+
+      const blobUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
+      try {
+        await audioCtx.audioWorklet.addModule(blobUrl);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+
+      const snapshot = previewCore.c.memory.buffer.slice(0);
+      const node = new AudioWorkletNode(audioCtx, 'aether-fm1-engine', {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        processorOptions: { wasm: wasmBytes, snapshot }
+      });
+
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = 0;
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      meterBuf = new Float32Array(analyser.fftSize);
+      node.connect(gainNode).connect(analyser).connect(audioCtx.destination);
+
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Audio engine timed out')), 4000);
+        node.onprocessorerror = () => { clearTimeout(t); reject(new Error('Audio engine processor failed')); };
+        node.port.onmessage = (e) => {
+          if (e.data.type === 'ready') { clearTimeout(t); resolve(); }
+          else applyFrame(e.data);
+        };
+      });
+
+      workletNode = node;
+      previewCore = null;
+      audioOn = true;
+      gainNode.gain.setTargetAtTime(1, audioCtx.currentTime, 0.02);
+      setMasterVolume(masterVol);
+      setStatus('AETHER-FM1 audio is live! Try tapping keys, holding a key for a Drone, or clicking ✨ Zen Random.');
+    } catch (err) {
+      setStatus('Audio error: ' + err.message);
+      audioOn = false;
+    } finally {
+      startingAudio = false;
+      while (pendingQueue.length) dispatch(pendingQueue.shift());
+      updateUIState();
+    }
+  }
+
+  function setMasterVolume(pct) {
+    masterVol = Math.max(0, Math.min(100, pct));
+    const dial = $('enc-master');
+    if (dial) dial.style.setProperty('--angle', (-135 + masterVol * 2.7) + 'deg');
+    dispatch({ type: 'control', kind: 3, index: 0, value: Math.round(masterVol * 1023 / 100) });
+  }
+
+  /* =========================================================================
+   * 4. Build Physical M-VAVE FM-1 Faceplate Controls
+   * ========================================================================= */
+  const chassis = $('fm1-chassis');
+  const keyboard = $('fm1-keyboard');
+  const ledElements = [];
+  const holdElements = [];
+  const holders = new Map();
+  const latched = new Set();
+  let held = new Set();
+
+  function syncHolds() {
+    const next = new Set(latched);
+    for (const item of holders.values()) next.add(item);
+    for (const item of held) {
+      if (!next.has(item)) {
+        const [k, idx] = item.split(':').map(Number);
+        dispatch({ type: 'control', kind: k, index: idx, value: 0 });
+      }
+    }
+    for (const item of next) {
+      if (!held.has(item)) {
+        const [k, idx] = item.split(':').map(Number);
+        if (!audioOn && !muted && k === 1) ensureAudio(true);
+        dispatch({ type: 'control', kind: k, index: idx, value: 1 });
+      }
+    }
+    held = next;
+    for (const el of holdElements) {
+      const id = el.dataset.hold;
+      el.classList.toggle('held', held.has(id));
+      el.classList.toggle('latched', latched.has(id));
+    }
+  }
+
+  function releaseAll() {
+    holders.clear();
+    latched.clear();
+    held.clear();
+    for (const el of holdElements) el.classList.remove('held', 'latched');
+    dispatch({ type: 'release' });
+  }
+
+  function attachHold(el, kind, index) {
+    const item = kind + ':' + index;
+    el.dataset.hold = item;
+    holdElements.push(el);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (e) => {
+      if (!ready) return;
+      if (e.button !== 0 && !(kind === 0 && e.button === 2)) return;
+      e.preventDefault();
+      if (!audioOn && !muted) ensureAudio(true);
+      if (kind === 0 && (e.shiftKey || e.button === 2 || latched.has(item))) {
+        latched.has(item) ? latched.delete(item) : latched.add(item);
+        syncHolds();
+        return;
+      }
+      el.setPointerCapture(e.pointerId);
+      holders.set('ptr:' + e.pointerId, item);
+      syncHolds();
+    });
+    const up = (e) => {
+      if (holders.delete('ptr:' + e.pointerId)) syncHolds();
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+  }
+
+  // 8 Rotary Encoders (exact FM-1 coordinates)
+  const ENCODERS = [
+    ['MASTER',    'Volume',      -1, 105, 100, '#94a3b8', 'rgba(148,163,184,.35)'],
+    ['SELECT',    'Object',       0, 215, 100, '#38bdf8', 'rgba(56,189,248,.4)'],
+    ['PRESETS',   '8 Eno',        6, 105, 205, '#f59e0b', 'rgba(245,158,11,.4)'],
+    ['ALGORITHM', '6 Scales',     1, 215, 205, '#34d399', 'rgba(52,211,153,.4)'],
+    ['KNOB 1',    'K1 Param',     2, 610, 100, '#f59e0b', 'rgba(245,158,11,.45)'],
+    ['KNOB 2',    'K2 Param',     3, 714, 100, '#22d3ee', 'rgba(34,211,238,.45)'],
+    ['KNOB 3',    'K3 Param',     4, 818, 100, '#34d399', 'rgba(52,211,153,.45)'],
+    ['KNOB 4',    'K4 Param',     5, 922, 100, '#fb7185', 'rgba(251,113,133,.45)']
+  ];
+
+  for (const [label, sub, idx, x, y, ring, glow] of ENCODERS) {
+    const box = document.createElement('div');
+    box.className = 'encoder';
+    box.style.left = (x / 10) + '%';
+    box.style.top = (y / 6.24) + '%';
+    box.style.setProperty('--ring', ring);
+    box.style.setProperty('--ring-glow', glow);
+    box.innerHTML =
+      `<span class="enc-label">${label}</span>` +
+      `<button class="dial" ${idx < 0 ? 'id="enc-master"' : ''} aria-label="${label} (${sub})"><i></i></button>` +
+      `<span class="enc-sub">${sub}</span>` +
+      `<div class="detents"><button aria-label="${label} down">−</button><button aria-label="${label} up">＋</button></div>`;
+    const dial = box.querySelector('.dial');
+    const [btnMinus, btnPlus] = box.querySelectorAll('.detents button');
+    let angle = idx < 0 ? (-135 + masterVol * 2.7) : 0;
+    dial.style.setProperty('--angle', angle + 'deg');
+    let lastY = 0, moved = false;
+
+    const turn = (delta) => {
+      if (!ready) return;
+      if (!audioOn && !muted) ensureAudio(true);
+      if (idx < 0) {
+        setMasterVolume(masterVol + delta * 3);
+      } else {
+        angle += delta * 18;
+        dial.style.setProperty('--angle', angle + 'deg');
+        dispatch({ type: 'control', kind: 2, index: idx, value: Math.max(-20, Math.min(20, delta)) });
+      }
+    };
+
+    btnMinus.onclick = () => turn(-1);
+    btnPlus.onclick = () => turn(1);
+    dial.addEventListener('wheel', (e) => {
+      if (!ready || !e.deltaY || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      turn(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+    dial.addEventListener('pointerdown', (e) => {
+      if (!ready || e.button !== 0) return;
+      e.preventDefault();
+      lastY = e.clientY;
+      moved = false;
+      dial.setPointerCapture(e.pointerId);
+    });
+    dial.addEventListener('pointermove', (e) => {
+      if (!dial.hasPointerCapture(e.pointerId)) return;
+      const d = Math.trunc((lastY - e.clientY) / 6);
+      if (d) { moved = true; lastY -= d * 6; turn(d); }
+    });
+    dial.addEventListener('pointerup', (e) => {
+      if (dial.hasPointerCapture(e.pointerId) && !moved) turn(e.shiftKey ? -1 : 1);
+    });
+    chassis.appendChild(box);
+  }
+
+  // 14 Panel Buttons (exact FM-1 coordinates + AETHER-FM1 legends)
+  const BUTTONS = [
+    ['OCT −', '',          0,  60, 258, 90, 34],
+    ['OCT ＋', '',         1, 170, 258, 90, 34],
+    ['FX',    'FX1/FX2',   2, 582, 174, 54, 48],
+    ['SEL',   'Drone/Obj', 3, 645, 174, 54, 48],
+    ['ENV',   'Voice/Drn', 4, 708, 174, 54, 48],
+    ['LFO',   'Tape Reel', 5, 771, 174, 54, 48],
+    ['EDIT',  'Move Obj',  6, 834, 174, 54, 48],
+    ['GLO',   'CPU/Sys',   7, 897, 174, 54, 48],
+    ['HOME',  '2D Space',  8, 582, 236, 54, 48],
+    ['SAVE',  'Wipe/Flsh', 9, 645, 236, 54, 48],
+    ['ARP',   'Pulse/Zen',10, 708, 236, 54, 48],
+    ['SEQ',   'Freeze',   11, 771, 236, 54, 48],
+    ['PLAY',  'Stillness',12, 834, 236, 54, 48],
+    ['REC',   'Tape Rec', 13, 897, 236, 54, 48]
+  ];
+
+  for (const [label, sub, id, x, y, w, h] of BUTTONS) {
+    const btn = document.createElement('button');
+    btn.className = 'panel-button';
+    btn.dataset.button = id;
+    btn.style.left = (x / 10) + '%';
+    btn.style.top = (y / 6.24) + '%';
+    btn.style.width = (w / 10) + '%';
+    btn.style.height = (h / 6.24) + '%';
+    btn.innerHTML = label + (sub ? `<small>${sub}</small>` : '');
+    btn.title = `${label}${sub ? ' — ' + sub : ''} (Right-click or Shift-click to latch for combos)`;
+    attachHold(btn, 0, id);
+    ledElements.push([btn, id]);
+    chassis.appendChild(btn);
+  }
+
+  // 27 FM-1 Pill Keys (F3..G5)
+  const WHITES = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
+  const NOTE_NAMES = ['F','F#','G','G#','A','A#','B','C','C#','D','D#','E','F','F#','G','G#','A','A#','B','C','C#','D','D#','E','F','F#','G'];
+  const KB_CODES = ['KeyZ','KeyS','KeyX','KeyD','KeyC','KeyF','KeyV','KeyB','KeyH','KeyN','KeyJ','KeyM','Comma','KeyL','Period','Semicolon','Slash','Quote','KeyQ','Digit2','KeyW','Digit3','KeyE','KeyR','Digit5','KeyT','Digit6'];
+  const KB_HINTS = ['Z','S','X','D','C','F','V','B','H','N','J','M',',','L','.',';','/',"'",'Q','2','W','3','E','R','5','T','6'];
+
+  for (let k = 0; k < 27; k++) {
+    const wIdx = WHITES.indexOf(k);
+    const btn = document.createElement('button');
+    btn.className = 'piano-key ' + (wIdx >= 0 ? 'white' : 'black');
+    const center = wIdx >= 0 ? (wIdx + 0.5) : WHITES.filter((x) => x < k).length;
+    btn.style.left = (center * 100 / 16) + '%';
+    btn.innerHTML = `<i></i><span class="note-lbl">${NOTE_NAMES[k]}</span><span class="kb-lbl">${KB_HINTS[k]}</span>`;
+    btn.title = `${NOTE_NAMES[k]} (Keyboard: ${KB_HINTS[k]}) — Tap for note, hold ≥ 0.25 s for timed Drone`;
+    attachHold(btn, 1, k);
+    ledElements.push([btn, 14 + k]);
+    keyboard.appendChild(btn);
+  }
+
+  /* =========================================================================
+   * 5. Quick Bar, Computer Keyboard & Web MIDI Handlers
+   * ========================================================================= */
+  $('btn-audio').onclick = () => ensureAudio(!audioOn);
+  $('preset-select').onchange = (e) => {
+    if (!audioOn && !muted) ensureAudio(true);
+    const idx = Number(e.target.value);
+    dispatch({ type: 'preset', index: idx });
+    setStatus('Loaded preset: ' + e.target.selectedOptions[0].textContent);
+  };
+  $('btn-zen').onclick = () => {
+    if (!audioOn && !muted) ensureAudio(true);
+    dispatch({ type: 'zen' });
+    setStatus('✨ Zen Meditative Randomizer generated a new peaceful ambient world.');
+  };
+  $('btn-drone').onclick = () => {
+    if (!audioOn && !muted) ensureAudio(true);
+    dispatch({ type: 'tap', button: 3 }); // SEL
+    setStatus('🌙 Triggered Manual Timed Drone swell (fades smoothly back into silence).');
+  };
+  $('btn-freeze').onclick = () => {
+    if (!audioOn && !muted) ensureAudio(true);
+    dispatch({ type: 'tap', button: 11 }); // SEQ
+  };
+  $('btn-still').onclick = () => {
+    if (!audioOn && !muted) ensureAudio(true);
+    dispatch({ type: 'tap', button: 12 }); // PLAY
+  };
+  $('btn-wipe').onclick = () => {
+    if (!audioOn && !muted) ensureAudio(true);
+    dispatch({ type: 'tap', button: 9 }); // SAVE
+    setStatus('↻ Progressive Frippertronics tape wipe started.');
+  };
+
+  $('btn-midi').onclick = async () => {
+    if (!navigator.requestMIDIAccess) return;
+    try {
+      await ensureAudio(true);
+      midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+      const sel = $('midi-port');
+      const refresh = () => {
+        sel.replaceChildren();
+        const opt0 = document.createElement('option');
+        opt0.value = '';
+        opt0.textContent = 'Select MIDI input…';
+        sel.appendChild(opt0);
+        for (const port of midiAccess.inputs.values()) {
+          if (port.state !== 'connected') continue;
+          const o = document.createElement('option');
+          o.value = port.id;
+          o.textContent = port.name;
+          sel.appendChild(o);
+        }
+        sel.hidden = false;
+        if (sel.options.length === 2 && !midiInput) {
+          sel.selectedIndex = 1;
+          sel.onchange();
+        } else if (sel.options.length === 1) {
+          setStatus('No MIDI input devices detected. Connect a USB/BLE MIDI keyboard and try again.');
+        }
+      };
+      sel.onchange = () => {
+        if (midiInput) midiInput.onmidimessage = null;
+        midiInput = midiAccess.inputs.get(sel.value) || null;
+        if (midiInput) {
+          midiInput.onmidimessage = (ev) => {
+            if (!ready) return;
+            const data = new Uint8Array(ev.data);
+            dispatch({ type: 'midi', data });
+            if (((data[0] & 0xf0) === 0x90 && data[2] > 0) && !audioOn && !muted) ensureAudio(true);
+          };
+          setStatus('🎹 MIDI connected: ' + midiInput.name);
+        }
+      };
+      midiAccess.onstatechange = refresh;
+      refresh();
+    } catch (err) {
+      setStatus('MIDI access failed: ' + err.message);
+    }
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (!ready || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.code === 'Escape') { releaseAll(); dispatch({ type: 'panic' }); return; }
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (!audioOn && !muted) ensureAudio(true);
+        dispatch({ type: 'tap', button: 12 });
+      }
+      return;
+    }
+    const idx = KB_CODES.indexOf(e.code);
+    if (idx < 0) return;
+    e.preventDefault();
+    if (!e.repeat) {
+      holders.set('kb:' + e.code, '1:' + idx);
+      syncHolds();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (holders.delete('kb:' + e.code)) { e.preventDefault(); syncHolds(); }
+  });
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+  /* =========================================================================
+   * 6. Boot WASM Engine & Preview Animation Loop
+   * ========================================================================= */
+  async function boot() {
+    try {
+      const resp = await fetch('aether-fm1.wasm');
+      if (!resp.ok) throw new Error('Could not load aether-fm1.wasm (HTTP ' + resp.status + ')');
+      wasmBytes = new Uint8Array(await resp.arrayBuffer());
+
+      let savedFlash = null;
+      try {
+        const s = localStorage.getItem(STORAGE_KEY);
+        if (s) savedFlash = decodeB64(s);
+      } catch (_) {}
+
+      previewCore = new AetherCore(wasmBytes, savedFlash, null);
+      ready = true;
+      applyFrame(previewCore.frame(true));
+      updateUIState();
+      setStatus('Ready! Click "▶ Start Audio" or press any key to hear AETHER-FM1 live in WebAssembly.');
+
+      const blockFrames = previewCore.c.sim_block_frames();
+      let lastT = performance.now();
+      let accum = 0;
+
+      setInterval(() => {
+        // Stereo output meter
+        let peak = 0;
+        if (analyser && audioOn && audioCtx && audioCtx.state === 'running') {
+          analyser.getFloatTimeDomainData(meterBuf);
+          for (let i = 0; i < meterBuf.length; i++) {
+            const v = Math.abs(meterBuf[i]);
+            if (v > peak) peak = v;
+          }
+        }
+        $('meter-fill').style.width = Math.min(100, Math.round(peak * 115)) + '%';
+
+        // Keep 2D physics screen animating smoothly even before audio starts
+        const now = performance.now();
+        accum += Math.min(40, now - lastT) * 44.1;
+        lastT = now;
+        const blocks = Math.floor(accum / blockFrames);
+        accum %= blockFrames;
+        if (!ready || startingAudio) return;
+        if (previewCore && blocks > 0) {
+          previewCore.command({ type: 'tick', blocks });
+          applyFrame(previewCore.frame(false));
+        }
+      }, 25);
+    } catch (err) {
+      $('screen-overlay').innerHTML = `<strong>LOAD ERROR</strong><span>${err.message}</span>`;
+      setStatus('Failed to boot AETHER-FM1 WASM: ' + err.message);
+    }
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

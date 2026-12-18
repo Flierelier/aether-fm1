@@ -4,6 +4,7 @@
   "author": "Flierelier",
   "kinds": ["synth"],
   "image": "card.png",
+  "play": "https://flierelier.github.io/aether-fm1/play.html",
   "cheat": "https://flierelier.github.io/aether-fm1/",
   "sounds": "none",
   "color": "#38bdf8",

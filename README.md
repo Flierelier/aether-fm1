@@ -2,7 +2,7 @@
 
 **Tactile 2D Acoustic Physics & Frippertronics Ambient Synthesizer Firmware for the M-VAVE FM-1**
 
-> **[Read the English Web Manual](https://flierelier.github.io/aether-fm1/)** · **[Flash Directly in Chrome (HTTPS Web MIDI)](https://flierelier.github.io/aether-fm1/flash.html)** · **[Download English PDF Manual](https://flierelier.github.io/aether-fm1/AETHER-FM1-Manual-EN.pdf)** · **[GitHub Releases](https://github.com/Flierelier/aether-fm1/releases)**
+> **[▶ Play Live in Browser](https://flierelier.github.io/aether-fm1/play.html)** · **[Read the English Web Manual](https://flierelier.github.io/aether-fm1/)** · **[Flash Directly in Chrome (HTTPS Web MIDI)](https://flierelier.github.io/aether-fm1/flash.html)** · **[Download English PDF Manual](https://flierelier.github.io/aether-fm1/AETHER-FM1-Manual-EN.pdf)** · **[GitHub Releases](https://github.com/Flierelier/aether-fm1/releases)**
 
 ![AETHER-FM1](card.png)
 
@@ -54,8 +54,9 @@ Instead of a linear step sequencer, sound emerges from a living **2D gravity & a
 
 ---
 
-## Installation & Flashing
+## Try in Browser, Installation & Flashing
 
+- **▶ Play Live in Browser (No Hardware Needed):** Launch the real compiled AETHER-FM1 WebAssembly firmware at [https://flierelier.github.io/aether-fm1/play.html](https://flierelier.github.io/aether-fm1/play.html) — playable with mouse/touch, computer keyboard, or USB/BLE MIDI keyboard, complete with the live 240×240 2D gravity display and 44.1 kHz stereo DSP!
 - **One-Click Browser Flasher (Mac / Windows / Linux):** Open the live HTTPS Web MIDI flasher at [https://flierelier.github.io/aether-fm1/flash.html](https://flierelier.github.io/aether-fm1/flash.html) in Google Chrome or Edge, connect your M-VAVE FM-1 via USB-C, open **Device Update**, and click **Start Update**. Official stock M-VAVE V15 recovery firmware is included in the same tool.
 - **Standalone Firmware File:** Download `FM1_OFFICIAL_OPEN.fwsc` from [GitHub Releases](https://github.com/Flierelier/aether-fm1/releases) (for M-UPGRADE or offline Web MIDI flashing).
 - **Manuals:**
