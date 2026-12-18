@@ -1,66 +1,77 @@
-# FM1 Open V14
+# AETHER-FM1
 
-English · [简体中文](README.zh-CN.md)
+**Tactile 2D Acoustic Physics & Frippertronics Ambient Synthesizer Firmware for the M-VAVE FM-1**
 
-8 tracks, 8 sample slots, 16 FX demos; binary SDK included.
+![AETHER-FM1](card.png)
 
-[Workbench and development kit](https://open.m-vave.com/fm1-workbench) · [Official forum](https://forum.m-vave.com)
+AETHER-FM1 transforms the M-VAVE FM-1 pocket hardware synth into a dedicated, overload-proof standalone ambient instrument inspired by **Brian Eno** (*Music for Airports*, *Discreet Music*, *Apollo*, *The Plateaux of Mirror*, *Ambient 4: On Land*, *Thursday Afternoon*) and **Robert Fripp** (*Frippertronics*, *Evening Star*).
 
-Use the workbench to update firmware, preview the instrument and manage projects, samples and DX7 voices. Select "Source + SDK" to download the development kit matching the online release. Back up projects, voices and samples before updating, and keep the device powered during writes.
+Instead of a linear step sequencer, sound emerges from a living **2D gravity & acoustic physics space** on the 240×240 color TFT display, paired with dual asynchronous Frippertronics tape loops, quadrature stereo chorus, 16-bit warm ping-pong delay, and a 4-line shimmer reverb.
 
-## V14 features
+---
 
-- **DX7 library:** 128 voices in four groups of 32, with the M-VAVE FM1 original V15 factory voices and order. Saved user banks take priority. DX7 single-voice and 32-voice bank SysEx import/export is supported; extension parameters are not handled. Changing the library does not change patches already saved in projects.
-- **Track roles:** on SEQ **8/8 TRACK ROLE**, K1 selects NORMAL, PLAY or OFF; K2 selects input MIDI channel 1–16. PLAY retains the track's timbre and held notes across project changes. MUTE/SOLO use the existing controls, with independent NORMAL and PLAY solo groups. PLAY timbre edits are not saved with projects: export a timbre file, or save DX7 voices to the independent library.
-- **Step recording:** with the track set to NORMAL, press REC while stopped and play notes. Releasing all played keys advances to the next step, including DRUM 808 and SAMPLER. Overlapping notes share a step; during playback, REC records in time. PLAY tracks are for live performance and do not record notes.
-- **Tempo and delay:** internal tempo is 30–300 BPM. Tap Tempo is available on the workbench, with SEQ on the FX DELAY page, or with HOME held while tapping SEQ elsewhere. Delay supports tempo synchronization and fixed times of about 30–2040 ms.
+## Key Features
 
-## MIDI
+- **2D Tactile Acoustic Physics Ecosystem (30 Hz control task):**
+  - **Drone Planets (P1–P3):** Warm dual-oscillator + sub-oscillator gravity wells with breathing filter tides. **Manually playable** (hold any key ≥ 0.25 s or press `SEL`) with a configurable time limit (`4–24 s`) and a velvety ~7.5 s exponential fade-out to silence.
+  - **Particles (up to 6):** Silent drifting light fireflies that glide along gravitational orbits, softly exciting resonators and granular clouds while preserving genuine pockets of silence.
+  - **Granular Nebulas (N1–N2):** Movable, scalable cloud fields playing linearly interpolated overlapping ambient pad grains.
+  - **Resonator Lines (R1–R4):** Movable & tiltable virtual strings/bars that visibly vibrate and trigger soft-attack FM harp/celesta/bell tones.
+- **8 Built-in Brian Eno Ambient Presets (`PRESETS` encoder):**
+  1. `1/8 EVENING STAR` — C Lydian · Eno Felt · warm dual planets & Frippertronics
+  2. `2/8 AIRPORTS` — C Lydian · Eno Felt · 0.5× (9.3 s) asynchronous tape loops & dual choir nebulas
+  3. `3/8 DISCREET` — D Dorian · Warm Choir · self-generating ecosystem-to-tape loop system
+  4. `4/8 APOLLO` — C Lydian · Fripp Sustain · lush Lanois/Eno octave shimmer
+  5. `5/8 PLATEAUX` — D Dorian · Eno Felt · silver glass nebula & three sparkling strings
+  6. `6/8 ON LAND` — A Minor Pentatonic · Warm Choir · nocturnal reverse/half-speed shadows
+  7. `7/8 HIRAJOSHI` — F# Hirajoshi · Glass Harp · meditative shrine chime cage
+  8. `8/8 THURSDAY` — Just Intonation · Fripp Sustain · pure harmonic ratios & reverse tape
+- **Zen Meditative Randomizer (hold `ARP` 0.5 s or `HOME + ARP`):** Generates an infinite variety of guaranteed calm, consonant, non-harsh ambient worlds with slow-swelling pads and clean tape transitions (saved permanently via `HOME + SAVE`).
+- **True Silence & Distant Reverb Memory (`PLAY` → `STILLNESS`):** Pause physics and fade drones smoothly into pure stillness while only the distant, warmly damped Shimmer Reverb memory lingers — keyboard remains playable at all times.
+- **Studio Effects Chain (100% Pure 32-Bit Fixed-Point DSP in SRAM):**
+  - **Dual Asynchronous Frippertronics Tape** (1 : 1.56 ratio — L: 2.97 s / 5.94 s @ 0.5×, R: 4.64 s / 9.28 s @ 0.5×, Overdub/Hold, Reverse, Tape Wipe)
+  - **Quadrature Stereo Chorus** (liquid 0.28 / 0.34 Hz Dimension-D/Juno stereo width)
+  - **16-bit Warm Ping-Pong Delay** (118–716 ms per side, click-free time slew, analog BBD damping)
+  - **4-Line Hadamard FDN Shimmer Reverb** with infinite **Freeze (`SEQ`)**
+- **100% Overload-Safe Engineering:** Zero `malloc`, zero float/division/64-bit math in the 44.118 kHz SRAM audio IRQ, ~150 KiB free runtime heap (>3× SDK minimum), ~22 FPS band-DMA LCD rendering, full USB-MIDI, BLE-MIDI & USB-Audio support.
 
-FM1 accepts DIN, USB and BLE MIDI input, with USB/BLE output. Default input channels 1–7 address tracks 1–7; channel 10 addresses track 8. Change each input channel on TRACK ROLE.
+---
 
-- **5/8 SYNC / LOOP:** select internal or external clock, tempo, loop length and clock input.
-- **6/8 MIDI TRACK:** select SEQ/ARP LOCAL, BOTH or MIDI output, output channel, output ports and physical KEY OUT.
-- **7/8 MIDI ROUTING:** configure LOCAL, CLK OUT and MIDI Thru. For DAW monitoring with Local Off, enable KEY OUT and select the output ports.
+## Hardware Control Map (M-VAVE FM-1)
 
-MIDI preferences are saved independently of projects. The browser simulator previews these settings without sending performance MIDI to external ports; configure the instrument on its panel. MIDI Clock, Start, Continue, Stop and Song Position Pointer input are supported. Clock loss stops synchronized playback.
+- **Left Encoders (always active):** `MASTER` Volume · `PRESETS` 8 Eno Presets · `SELECT` Object (`P1–P3`, `N1–N2`, `R1–R4`) · `ALGORITHM` 6 Scales (`LYD / DOR / PEN / HIR / JST / MIC`) · `OCT − / ＋` Octave
+- **Pages (`KNOB 1–4` with live bottom LCD labels):**
+  - `HOME`: Gravity · Time · Chord (`I–VI`) · Friction
+  - `FX` (1st press → `FX1`): Shimmer Mix · Shimmer Decay · Tape Mix · Tape Decay
+  - `FX` (2nd press → `FX2`): Stereo Chorus Mix · Ping-Pong Mix · Ping-Pong Time (ms) · Ping-Pong Feedback
+  - `LFO`: Tape Loop Length · `0.5×` Speed · Reverse · Freeze
+  - `ENV`: Play Voice (`FELT / FRIP / HARP / CHOR`) · Drone Level · Drone Max Time (`4–24 s`) · Drone Cutoff
+  - `EDIT` *(live 2D canvas!)*: Pos X · Pos Y · Mass/Size/Tilt · Cutoff/Density/Harmonicity (`EDIT + SEL` = Mute)
+  - `GLO`: Live CPU / SRAM / Overruns / Battery + Scale · Preset · Shimmer Octave · Eco Send
+- **Performance Buttons:** `PLAY` Run / `STILLNESS` · `REC` Tape Overdub / Hold · `SEL` Manual Timed Drone Swell · `ARP` Short = Kinetic Pulse / Hold 0.5 s = **Zen Random** · `SEQ` Shimmer Freeze · `SAVE` Short = Tape Wipe / `HOME + SAVE` = Save to Flash
 
-## Updates and compatibility
+---
 
-V13 can update to V14. The workbench supports returning to original V15 and migrating from compatible third-party firmware. The standard FM1 update protocol remains available. Compatibility has been checked with selected firmware versions; it is not a guarantee for every third-party release.
+## Installation & Flashing
 
-Firmware switching does not make project and sample formats interchangeable. Keep exported backups for rollback. Older firmware may not support V14 track preferences, the independent voice library or synchronized/extended delay settings.
+Download the latest release from [GitHub Releases](https://github.com/Flierelier/aether-fm1/releases):
+- **Browser Flasher (Mac / Windows / Linux):** Download `FM1-Official-Open-Source.html`, serve locally (or via HTTPS) in Google Chrome/Edge, connect your M-VAVE FM-1 over USB-C, open **Device Update**, and click **Start Update**. Official stock M-VAVE V15 recovery firmware is included in the same tool.
+- **Standalone Firmware File:** `FM1_OFFICIAL_OPEN.fwsc` (for M-UPGRADE or Web MIDI flashers).
+- **Manual:** Dutch illustrated PDF manual (`AETHER-FM1-Handleiding.pdf`) included in Releases.
 
-To back up the independent voice library, read and export groups A–D separately. Project files do not contain sample audio. Restore custom samples from their sample bank backup; writing the built-in sample bank replaces the current samples.
+---
 
-The eight sample slots share about 19.55 seconds of new sample storage. Existing larger banks remain readable; they may need to be backed up and reduced before writing the independent DX7 library.
+## Building from Source
 
-## Build
+Built automatically via GitHub Actions (`.github/workflows/build-aether-fm1.yml`) using the official M-VAVE `fm1_open` SDK and JieLi Windows toolchain 2.5.3:
 
-Requires Windows x64, PowerShell, `curl.exe` and `tar.exe`. Firmware builds require **JieLi Windows toolchain 2.5.3**, which includes PI32v2 clang 4.0.1. [Download the 2.5.3 installer from JieLi](https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe) and follow the [installation guide](https://doc.zh-jieli.com/Tools/zh-cn/dev_tools/dev_env/jl_toolchain.html). Set `FM1_PI32_TOOLCHAIN` to its `pi32` folder containing `bin/clang.exe` (normally `C:\JL\pi32`). FM1 continues to use the `r3` CPU target.
+```powershell
+.\sdk\Build.ps1 -Package -Toolchain C:\JL\pi32 -SourceUrl https://github.com/Flierelier/aether-fm1
+```
 
-The build checks all 22 toolchain files against `sdk/manifest.json`. Older V14 kits were pinned to 2.5.2 and reject 2.5.3; update the complete source + SDK kit together, keeping the manifest checks enabled. For this revision, the expected SHA-256 of `pi32/bin/clang.exe` is `d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce`.
+---
 
-For a local web preview:
+## License & Attribution
 
-~~~powershell
-.\tools\Build-Web.ps1 -LocalPreview
-~~~
-
-For distribution builds, first set `FM1_SOURCE_URL` to the HTTPS URL of the matching source archive, including your changes, licenses and build/install scripts. Then run:
-
-~~~powershell
-.\build.bat --web
-$env:FM1_PI32_TOOLCHAIN = 'C:\JL\pi32'
-.\build.bat --package
-~~~
-
-For a local firmware build without a distribution source URL, run `./sdk/Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`. A moving GitHub `tree/main` page is not a matching source archive for distribution.
-
-The web version builds from the included C sources. Its first build downloads WASI SDK 27; set `FM1_WASI_SDK` to reuse an installation. Outputs are `build/preview/index.html`, `build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc` and `build/official-web/FM1-Official-Open-Source.html`.
-
-The [per-track tuning API](app/instrument.h) supports custom tuning; a dedicated tuning editor is not included.
-
-## License
-
-APP: [GPLv3 with the FM1 SDK linking exception](LICENSE.md). The device engine is supplied as a binary SDK with separate terms. Retain the applicable [SDK terms, third-party licenses and contributor notices](THIRD_PARTY.md) when distributing builds.
+- **Application Code (`app/`):** [GPL-3.0-only with the FM1 SDK linking exception](LICENSE.md).
+- **Device Engine & SDK (`sdk/`):** Built on the official open-source [M-VAVE `fm1_open`](https://github.com/m-vave/fm1_open) SDK. Retain all applicable [SDK terms, third-party licenses, and notices](THIRD_PARTY.md) when redistributing.
