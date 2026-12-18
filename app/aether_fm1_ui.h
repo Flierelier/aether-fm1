@@ -12,17 +12,20 @@ extern "C" {
 #endif
 
 enum aether_ui_page {
-    AETHER_PAGE_SPACE = 0,
-    AETHER_PAGE_PARAMS = 1,
-    AETHER_PAGE_DIAG = 2,
-    AETHER_PAGE_COUNT = 3
+    AETHER_PAGE_SPACE = 0, /* HOME: 2D Physics Canvas + Gravity/Time/Chord/Friction */
+    AETHER_PAGE_FX    = 1, /* FX:   Shimmer Reverb & Frippertronics Tape Mix/Decay */
+    AETHER_PAGE_LFO   = 2, /* LFO:  Frippertronics Tape Length/0.5x/Reverse/Freeze */
+    AETHER_PAGE_ENV   = 3, /* ENV:  Play Voice & Drone Level/Cutoff/FM Depth */
+    AETHER_PAGE_EDIT  = 4, /* EDIT: 2D Canvas + Move/Shape Selected Object (P/N/R) */
+    AETHER_PAGE_DIAG  = 5, /* GLO:  Overload Guard, CPU, SRAM, Battery & Shimmer/Eco */
+    AETHER_PAGE_COUNT = 6
 };
 
 void aether_ui_init(void);
 void aether_ui_control_tick(void);
 void aether_ui_handle_midi(const uint8_t *msg, size_t bytes);
 
-/* Flash persistence (saves/restores active preset, scale, Frippertronics & object positions) */
+/* Flash persistence (saves/restores active preset, scale, Frippertronics & tone settings) */
 int aether_ui_save_flash(void);
 int aether_ui_load_flash(void);
 
