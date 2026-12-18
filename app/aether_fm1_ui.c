@@ -321,7 +321,12 @@ static const char *const k_voice_short[AETHER_VOICE_COUNT] = {
     "FELT", "FRIP", "HARP", "CHOR"
 };
 static const char *const k_preset_short[AETHER_PRESET_COUNT] = {
-    "EVENING", "HIRAJOS", "JSTDRFT"
+    "EVENING", "AIRPORT", "DISCRET", "APOLLO",
+    "PLATEAU", "ON LAND", "HIRAJOS", "THURSDA"
+};
+static const char *const k_preset_toast[AETHER_PRESET_COUNT] = {
+    "1/8 EVENING STAR", "2/8 AIRPORTS", "3/8 DISCREET", "4/8 APOLLO",
+    "5/8 PLATEAUX", "6/8 ON LAND", "7/8 HIRAJOSHI", "8/8 THURSDAY"
 };
 static const char *const k_page_tag[AETHER_PAGE_COUNT] = {
     "HOME", "FX", "LFO", "ENV", "EDIT", "GLO"
@@ -916,6 +921,7 @@ static void apply_page_knobs(int16_t k1, int16_t k2, int16_t k3, int16_t k4) {
             if (pr < 0) pr += AETHER_PRESET_COUNT;
             aether_fm1_load_preset((uint8_t)pr);
             clamp_selected_obj();
+            show_toast(k_preset_toast[g_aether.preset_id % AETHER_PRESET_COUNT]);
         }
         if (k3) g_aether.shimmer_amount = (uint8_t)clamp_int((int)g_aether.shimmer_amount + k3 * 8, 0, 255);
         if (k4) g_aether.frip_eco_send  = (uint8_t)clamp_int((int)g_aether.frip_eco_send + k4 * 8, 0, 255);
@@ -1032,7 +1038,7 @@ void aether_ui_control_tick(void) {
         if (pr < 0) pr += AETHER_PRESET_COUNT;
         aether_fm1_load_preset((uint8_t)pr);
         clamp_selected_obj();
-        show_toast(k_preset_short[g_aether.preset_id % AETHER_PRESET_COUNT]);
+        show_toast(k_preset_toast[g_aether.preset_id % AETHER_PRESET_COUNT]);
     }
 
     /* 4. Context-sensitive KNOB 1..4 (encoders[2..5]) matching bottom LCD tiles */

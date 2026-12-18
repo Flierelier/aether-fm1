@@ -65,10 +65,15 @@ enum aether_play_voice {
 };
 
 enum aether_preset {
-    AETHER_PRESET_EVENING_STAR = 0,
-    AETHER_PRESET_HIRAJOSHI = 1,
-    AETHER_PRESET_JUST_DRIFT = 2,
-    AETHER_PRESET_COUNT = 3
+    AETHER_PRESET_EVENING_STAR   = 0, /* Fripp & Eno: Evening Star (1975) */
+    AETHER_PRESET_AIRPORTS       = 1, /* Ambient 1: Music for Airports (1978) */
+    AETHER_PRESET_DISCREET_MUSIC = 2, /* Discreet Music (1975) */
+    AETHER_PRESET_APOLLO         = 3, /* Apollo: An Ending / Atmospheres (1983) */
+    AETHER_PRESET_PLATEAUX       = 4, /* Ambient 2: The Plateaux of Mirror (1980) */
+    AETHER_PRESET_ON_LAND        = 5, /* Ambient 4: On Land (1982) */
+    AETHER_PRESET_HIRAJOSHI      = 6, /* Kankyo Ongaku: Hirajoshi Shrine */
+    AETHER_PRESET_JUST_DRIFT     = 7, /* Thursday Afternoon / Just Intonation */
+    AETHER_PRESET_COUNT          = 8
 };
 
 /* Coordinates are in 240x240 screen space using Q8.8 fixed-point (0 .. 61440 = 0..240 px) */

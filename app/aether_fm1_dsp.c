@@ -416,6 +416,320 @@ void aether_fm1_load_preset(uint8_t preset_id) {
             .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 60,
             .active = 1, .color565 = 0xF5FF
         };
+    } else if (preset_id == AETHER_PRESET_AIRPORTS) {
+        /* Ambient 1: Music for Airports (1978) — sparse felt piano, choir loops, wide stillness */
+        g_aether.scale = AETHER_SCALE_C_LYDIAN;
+        g_aether.play_voice = AETHER_VOICE_ENO_FELT;
+        g_aether.gravity_q6 = 34;
+        g_aether.time_scale_q6 = 36;
+        g_aether.friction = 2;
+        g_aether.shimmer_mix = 195;
+        g_aether.shimmer_decay = 232;
+        g_aether.shimmer_amount = 145;
+        g_aether.frip_decay = 234;
+        g_aether.frip_mix = 185;
+        g_aether.frip_eco_send = 165;
+        g_aether.frip_half_speed = 1; /* 5.94s / 9.28s asynchronous tape loops */
+        g_aether.frip_loop_scale = 250;
+
+        g_aether.num_planets = 1;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 116 << 8, .y = 158 << 8, .radius = 11, .gravity_radius = 92,
+            .mass_q8 = 210, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 115, .fm_depth = 14, .cutoff = 42, .prox_cutoff_mod = 90,
+            .level = 108, .color565 = 0x5E7F /* soft airport sky blue */
+        };
+
+        g_aether.num_nebulas = 2;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 76 << 8, .y = 84 << 8, .radius = 48, .pad_kind = 2, /* choir ah */
+            .density = 4, .pitch_shift = 0, .level = 195, .color565 = 0x9CDF
+        };
+        g_aether.nebulas[1] = (aether_nebula_t){
+            .x = 166 << 8, .y = 104 << 8, .radius = 46, .pad_kind = 2, /* choir 5th/oct */
+            .density = 3, .pitch_shift = 7, .level = 175, .color565 = 0xB5FF
+        };
+
+        g_aether.num_resonators = 2;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 36 << 8, .y1 = 62 << 8, .x2 = 118 << 8, .y2 = 44 << 8,
+            .harmonicity_q4 = 16, .mod_index = 42, .release_sec_q4 = 136,
+            .level = 185, .octave_offset = 0, .color565 = 0xFFE8
+        };
+        g_aether.resonators[1] = (aether_resonator_t){
+            .x1 = 136 << 8, .y1 = 172 << 8, .x2 = 214 << 8, .y2 = 148 << 8,
+            .harmonicity_q4 = 16, .mod_index = 48, .release_sec_q4 = 148,
+            .level = 175, .octave_offset = -1, .color565 = 0x87FF
+        };
+
+        g_aether.num_particles = 2;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 64 * 256, .y = 92 * 256, .vx = 24 * 256, .vy = -12 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 58,
+            .active = 1, .color565 = 0xFFFF
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 174 * 256, .y = 112 * 256, .vx = -22 * 256, .vy = 16 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 52,
+            .active = 1, .color565 = 0xBFFF
+        };
+    } else if (preset_id == AETHER_PRESET_DISCREET_MUSIC) {
+        /* Discreet Music (1975) — self-generating slow tape system in D Dorian */
+        g_aether.scale = AETHER_SCALE_D_DORIAN;
+        g_aether.play_voice = AETHER_VOICE_WARM_CHOIR;
+        g_aether.gravity_q6 = 44;
+        g_aether.time_scale_q6 = 32;
+        g_aether.friction = 1;
+        g_aether.shimmer_mix = 155;
+        g_aether.shimmer_decay = 224;
+        g_aether.shimmer_amount = 96;
+        g_aether.frip_decay = 236;
+        g_aether.frip_mix = 205;
+        g_aether.frip_eco_send = 195; /* ecosystem heavily feeds asynchronous tape */
+        g_aether.frip_loop_scale = 255;
+
+        g_aether.num_planets = 2;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 84 << 8, .y = 144 << 8, .radius = 12, .gravity_radius = 88,
+            .mass_q8 = 260, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 135, .fm_depth = 18, .cutoff = 40, .prox_cutoff_mod = 85,
+            .level = 128, .color565 = 0x5D94 /* muted sage teal */
+        };
+        g_aether.planets[1] = (aether_planet_t){
+            .x = 162 << 8, .y = 116 << 8, .radius = 10, .gravity_radius = 82,
+            .mass_q8 = 230, .polarity = 1, .octave_offset = 0, .osc2_semi = 5,
+            .sub_level = 75, .fm_depth = 16, .cutoff = 52, .prox_cutoff_mod = 95,
+            .level = 105, .color565 = 0x8E7A
+        };
+
+        g_aether.num_nebulas = 1;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 122 << 8, .y = 92 << 8, .radius = 48, .pad_kind = 0, /* warm analog pad */
+            .density = 4, .pitch_shift = 0, .level = 185, .color565 = 0x6B58
+        };
+
+        g_aether.num_resonators = 2;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 38 << 8, .y1 = 84 << 8, .x2 = 104 << 8, .y2 = 54 << 8,
+            .harmonicity_q4 = 16, .mod_index = 36, .release_sec_q4 = 128,
+            .level = 168, .octave_offset = 0, .color565 = 0xA6F7
+        };
+        g_aether.resonators[1] = (aether_resonator_t){
+            .x1 = 144 << 8, .y1 = 178 << 8, .x2 = 208 << 8, .y2 = 144 << 8,
+            .harmonicity_q4 = 24, .mod_index = 44, .release_sec_q4 = 140,
+            .level = 162, .octave_offset = 0, .color565 = 0xDEBA
+        };
+
+        g_aether.num_particles = 3;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 68 * 256, .y = 112 * 256, .vx = 26 * 256, .vy = -18 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 62,
+            .active = 1, .color565 = 0xFFE8
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 172 * 256, .y = 84 * 256, .vx = -24 * 256, .vy = 20 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 58,
+            .active = 1, .color565 = 0xBFFF
+        };
+        g_aether.particles[2] = (aether_particle_t){
+            .x = 120 * 256, .y = 166 * 256, .vx = 20 * 256, .vy = -24 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 54,
+            .active = 1, .color565 = 0xD7FF
+        };
+    } else if (preset_id == AETHER_PRESET_APOLLO) {
+        /* Apollo: Atmospheres & Soundtracks (1983 — An Ending / Ascent) */
+        g_aether.scale = AETHER_SCALE_C_LYDIAN;
+        g_aether.play_voice = AETHER_VOICE_FRIPP_SUSTAIN;
+        g_aether.gravity_q6 = 52;
+        g_aether.time_scale_q6 = 44;
+        g_aether.friction = 2;
+        g_aether.shimmer_mix = 218;
+        g_aether.shimmer_decay = 238;
+        g_aether.shimmer_amount = 225; /* signature Daniel Lanois / Eno octave shimmer! */
+        g_aether.frip_decay = 230;
+        g_aether.frip_mix = 178;
+        g_aether.frip_eco_send = 140;
+        g_aether.frip_loop_scale = 244;
+
+        g_aether.num_planets = 2;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 88 << 8, .y = 152 << 8, .radius = 13, .gravity_radius = 98,
+            .mass_q8 = 340, .polarity = 1, .octave_offset = -1, .osc2_semi = 12,
+            .sub_level = 170, .fm_depth = 26, .cutoff = 62, .prox_cutoff_mod = 130,
+            .level = 165, .color565 = 0xFE46 /* lunar gold */
+        };
+        g_aether.planets[1] = (aether_planet_t){
+            .x = 164 << 8, .y = 88 << 8, .radius = 11, .gravity_radius = 84,
+            .mass_q8 = 260, .polarity = 1, .octave_offset = 0, .osc2_semi = 7,
+            .sub_level = 95, .fm_depth = 22, .cutoff = 88, .prox_cutoff_mod = 125,
+            .level = 135, .color565 = 0x4EBF /* orbital blue */
+        };
+
+        g_aether.num_nebulas = 2;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 118 << 8, .y = 76 << 8, .radius = 46, .pad_kind = 2,
+            .density = 6, .pitch_shift = 12, .level = 185, .color565 = 0x9C9F
+        };
+        g_aether.nebulas[1] = (aether_nebula_t){
+            .x = 148 << 8, .y = 148 << 8, .radius = 42, .pad_kind = 0,
+            .density = 4, .pitch_shift = 0, .level = 165, .color565 = 0x5B5F
+        };
+
+        g_aether.num_resonators = 1;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 44 << 8, .y1 = 66 << 8, .x2 = 144 << 8, .y2 = 44 << 8,
+            .harmonicity_q4 = 32, .mod_index = 64, .release_sec_q4 = 152,
+            .level = 178, .octave_offset = 0, .color565 = 0x07FF
+        };
+
+        g_aether.num_particles = 3;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 56 * 256, .y = 118 * 256, .vx = 34 * 256, .vy = -26 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 72,
+            .active = 1, .color565 = 0xFFFF
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 182 * 256, .y = 126 * 256, .vx = -32 * 256, .vy = -20 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 1, .level = 64,
+            .active = 1, .color565 = 0xBFFF
+        };
+        g_aether.particles[2] = (aether_particle_t){
+            .x = 112 * 256, .y = 184 * 256, .vx = 28 * 256, .vy = -30 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 58,
+            .active = 1, .color565 = 0xFFE8
+        };
+    } else if (preset_id == AETHER_PRESET_PLATEAUX) {
+        /* Ambient 2: The Plateaux of Mirror (Eno & Harold Budd, 1980) */
+        g_aether.scale = AETHER_SCALE_D_DORIAN;
+        g_aether.play_voice = AETHER_VOICE_ENO_FELT;
+        g_aether.gravity_q6 = 46;
+        g_aether.time_scale_q6 = 46;
+        g_aether.friction = 4;
+        g_aether.shimmer_mix = 205;
+        g_aether.shimmer_decay = 234;
+        g_aether.shimmer_amount = 185;
+        g_aether.frip_decay = 216;
+        g_aether.frip_mix = 152;
+        g_aether.frip_eco_send = 115;
+        g_aether.frip_loop_scale = 220;
+
+        g_aether.num_planets = 1;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 120 << 8, .y = 160 << 8, .radius = 12, .gravity_radius = 96,
+            .mass_q8 = 275, .polarity = 1, .octave_offset = -1, .osc2_semi = 7,
+            .sub_level = 145, .fm_depth = 18, .cutoff = 46, .prox_cutoff_mod = 100,
+            .level = 130, .color565 = 0xAD7F /* silver mirror */
+        };
+
+        g_aether.num_nebulas = 1;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 120 << 8, .y = 92 << 8, .radius = 44, .pad_kind = 1, /* glass pad */
+            .density = 5, .pitch_shift = 0, .level = 172, .color565 = 0x679F
+        };
+
+        g_aether.num_resonators = 3;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 30 << 8, .y1 = 68 << 8, .x2 = 104 << 8, .y2 = 44 << 8,
+            .harmonicity_q4 = 16, .mod_index = 54, .release_sec_q4 = 144,
+            .level = 192, .octave_offset = 0, .color565 = 0xE7FF
+        };
+        g_aether.resonators[1] = (aether_resonator_t){
+            .x1 = 136 << 8, .y1 = 46 << 8, .x2 = 210 << 8, .y2 = 74 << 8,
+            .harmonicity_q4 = 56, .mod_index = 88, .release_sec_q4 = 132,
+            .level = 176, .octave_offset = 1, .color565 = 0x07FF
+        };
+        g_aether.resonators[2] = (aether_resonator_t){
+            .x1 = 68 << 8, .y1 = 124 << 8, .x2 = 172 << 8, .y2 = 118 << 8,
+            .harmonicity_q4 = 24, .mod_index = 62, .release_sec_q4 = 136,
+            .level = 182, .octave_offset = 0, .color565 = 0xB5FF
+        };
+
+        g_aether.num_particles = 3;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 58 * 256, .y = 94 * 256, .vx = 32 * 256, .vy = -22 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 0, .level = 64,
+            .active = 1, .color565 = 0xFFFF
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 184 * 256, .y = 96 * 256, .vx = -30 * 256, .vy = -18 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = 0, .level = 58,
+            .active = 1, .color565 = 0xBFFF
+        };
+        g_aether.particles[2] = (aether_particle_t){
+            .x = 122 << 8, .y = 58 << 8, .vx = 18 << 8, .vy = 32 << 8,
+            .radius = 3, .voice_enabled = 1, .octave_offset = 1, .level = 56,
+            .active = 1, .color565 = 0xFFE8
+        };
+    } else if (preset_id == AETHER_PRESET_ON_LAND) {
+        /* Ambient 4: On Land (1982) — dark nocturnal marshland drones & shadowy reverse loops */
+        g_aether.scale = AETHER_SCALE_CONTINUOUS;
+        g_aether.play_voice = AETHER_VOICE_WARM_CHOIR;
+        g_aether.gravity_q6 = 62;
+        g_aether.time_scale_q6 = 34;
+        g_aether.friction = 5;
+        g_aether.shimmer_mix = 185;
+        g_aether.shimmer_decay = 236;
+        g_aether.shimmer_amount = 72; /* darker, less bright octave shimmer */
+        g_aether.frip_decay = 234;
+        g_aether.frip_mix = 195;
+        g_aether.frip_eco_send = 160;
+        g_aether.frip_half_speed = 1;
+        g_aether.frip_reverse = 1;
+        g_aether.frip_loop_scale = 248;
+
+        g_aether.num_planets = 3;
+        g_aether.planets[0] = (aether_planet_t){
+            .x = 68 << 8, .y = 162 << 8, .radius = 13, .gravity_radius = 90,
+            .mass_q8 = 340, .polarity = 1, .octave_offset = -2, .osc2_semi = 7,
+            .sub_level = 195, .fm_depth = 62, .cutoff = 36, .prox_cutoff_mod = 125,
+            .level = 158, .color565 = 0x4B28 /* dark moss */
+        };
+        g_aether.planets[1] = (aether_planet_t){
+            .x = 174 << 8, .y = 148 << 8, .radius = 11, .gravity_radius = 84,
+            .mass_q8 = 290, .polarity = 1, .octave_offset = -1, .osc2_semi = 6, /* eerie tritone */
+            .sub_level = 155, .fm_depth = 78, .cutoff = 44, .prox_cutoff_mod = 140,
+            .level = 132, .color565 = 0x730B /* peat amber */
+        };
+        g_aether.planets[2] = (aether_planet_t){
+            .x = 122 << 8, .y = 86 << 8, .radius = 9, .gravity_radius = 74,
+            .mass_q8 = 210, .polarity = -1, .octave_offset = -1, .osc2_semi = 12,
+            .sub_level = 110, .fm_depth = 54, .cutoff = 52, .prox_cutoff_mod = 110,
+            .level = 96, .color565 = 0x42D4 /* night slate */
+        };
+
+        g_aether.num_nebulas = 2;
+        g_aether.nebulas[0] = (aether_nebula_t){
+            .x = 92 << 8, .y = 114 << 8, .radius = 48, .pad_kind = 0,
+            .density = 5, .pitch_shift = -12, .level = 185, .color565 = 0x39CE
+        };
+        g_aether.nebulas[1] = (aether_nebula_t){
+            .x = 156 << 8, .y = 96 << 8, .radius = 44, .pad_kind = 2,
+            .density = 4, .pitch_shift = -7, .level = 170, .color565 = 0x528A
+        };
+
+        g_aether.num_resonators = 1;
+        g_aether.resonators[0] = (aether_resonator_t){
+            .x1 = 76 << 8, .y1 = 184 << 8, .x2 = 166 << 8, .y2 = 178 << 8,
+            .harmonicity_q4 = 44, .mod_index = 128, .release_sec_q4 = 156,
+            .level = 162, .octave_offset = -1, .color565 = 0x9C68
+        };
+
+        g_aether.num_particles = 3;
+        g_aether.particles[0] = (aether_particle_t){
+            .x = 84 << 8, .y = 74 << 8, .vx = 24 << 8, .vy = 18 << 8,
+            .radius = 3, .voice_enabled = 1, .octave_offset = -1, .level = 68,
+            .active = 1, .color565 = 0xAD55
+        };
+        g_aether.particles[1] = (aether_particle_t){
+            .x = 162 * 256, .y = 122 * 256, .vx = -22 * 256, .vy = -16 * 256,
+            .radius = 3, .voice_enabled = 1, .octave_offset = -1, .level = 64,
+            .active = 1, .color565 = 0x7BEF
+        };
+        g_aether.particles[2] = (aether_particle_t){
+            .x = 122 * 256, .y = 148 * 256, .vx = 18 * 256, .vy = -24 * 256,
+            .radius = 3, .voice_enabled = 0, .octave_offset = -1, .level = 58,
+            .active = 1, .color565 = 0xCE79
+        };
     } else if (preset_id == AETHER_PRESET_HIRAJOSHI) {
         g_aether.scale = AETHER_SCALE_FS_HIRAJOSHI;
         g_aether.play_voice = AETHER_VOICE_GLASS_HARP;
