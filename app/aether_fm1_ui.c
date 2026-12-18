@@ -1070,7 +1070,12 @@ void aether_ui_control_tick(void) {
     /* Direct live performance buttons */
     if (pressed & (1U << BTN_PLAY)) {
         g_aether.sim_playing = (uint8_t)!g_aether.sim_playing;
-        show_toast(g_aether.sim_playing ? "SPACE RUN" : "SPACE PAUSE");
+        if (!g_aether.sim_playing) {
+            aether_fm1_release_drone();
+            show_toast("STILLNESS");
+        } else {
+            show_toast("SPACE RUN");
+        }
     }
     if (pressed & (1U << BTN_REC)) {
         g_aether.frip_rec = (uint8_t)!g_aether.frip_rec;

@@ -838,8 +838,10 @@ void aether_fm1_load_preset(uint8_t preset_id) {
         };
     }
 
-    /* Seed initial trail coordinates cleanly */
+    /* Seed initial trail coordinates cleanly; keep particles as silent fireflies
+     * so empty space has true stillness between resonator & nebula events. */
     for (unsigned i = 0; i < g_aether.num_particles; ++i) {
+        g_aether.particles[i].voice_enabled = 0;
         uint8_t px = (uint8_t)(g_aether.particles[i].x >> 8);
         uint8_t py = (uint8_t)(g_aether.particles[i].y >> 8);
         for (unsigned k = 0; k < AETHER_TRAIL_LEN; ++k) {
@@ -847,7 +849,7 @@ void aether_fm1_load_preset(uint8_t preset_id) {
             g_aether.particles[i].trail_y[k] = py;
         }
     }
-    s_pad_bloom_ticks = 90U;
+    s_pad_bloom_ticks = 240U; /* calm ~8 s opening space before first distant pad */
 }
 
 static uint32_t zen_next(uint32_t *st) {
@@ -1006,7 +1008,7 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
             .x = px * 256, .y = py * 256,
             .vx = vx * 256, .vy = vy * 256,
             .radius = 3,
-            .voice_enabled = (uint8_t)(i < 2U ? 1U : 0U),
+            .voice_enabled = 0, /* silent drifting firefly — allows true pockets of silence */
             .octave_offset = (int8_t)(i == 1U ? 1 : 0),
             .level = (uint8_t)zen_range(&rng, 50, 68),
             .active = 1,
@@ -1018,12 +1020,10 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
         }
     }
 
-    /* 8. Immediately bloom 2 gossamer slow-swelling ambient pad tones (sunrise feel!) */
-    uint8_t pad1_y = (uint8_t)zen_range(&rng, 96, 152);
-    uint8_t pad2_y = (uint8_t)zen_range(&rng, 58, 112);
-    trigger_ambient_pad_swell((uint8_t)zen_range(&rng, 48, 108), pad1_y, 0, 84, 0);
-    trigger_ambient_pad_swell((uint8_t)zen_range(&rng, 132, 192), pad2_y, 0, 74, 140);
-    s_pad_bloom_ticks = 165U; /* next organic pad swell in ~5.5 seconds */
+    /* 8. Immediately bloom 1 gossamer slow-swelling ambient pad tone, then let silence breathe */
+    uint8_t pad1_y = (uint8_t)zen_range(&rng, 84, 146);
+    trigger_ambient_pad_swell((uint8_t)zen_range(&rng, 56, 184), pad1_y, 0, 78, 0);
+    s_pad_bloom_ticks = 480U; /* next organic pad swell in ~16 seconds (allows stillness!) */
 }
 
 void aether_fm1_init(void) {
@@ -1482,7 +1482,7 @@ void aether_fm1_physics_step(void) {
                     pt->y = (cy << 8) + ny * 6;
 
                     if (r->cooldown[pi] == 0) {
-                        r->cooldown[pi] = 4; /* ~130ms anti-chatter */
+                        r->cooldown[pi] = 28; /* ~0.93 s breathing space between string touches */
                         uint8_t vel = (uint8_t)clamp_s32((-vn) * 4, 35, 255);
                         if (vel > r->vibration) r->vibration = vel;
                         r->last_hit_t = (uint8_t)(t_q8 > 255 ? 255 : t_q8);
@@ -1552,15 +1552,16 @@ void aether_fm1_physics_step(void) {
         if (s_pad_bloom_ticks > 0U) {
             s_pad_bloom_ticks--;
         } else {
-            if (g_aether.active_voices < 5U) {
+            /* 35% chance of an intentional Eno silence breath so distant reverb can dissolve */
+            if (g_aether.active_voices < 4U && (next_prng() % 100U) >= 35U) {
                 uint8_t px = (uint8_t)(38U + (next_prng() % 164U));
                 uint8_t py = (uint8_t)(62U + (next_prng() % 98U));
                 int8_t oct = (g_aether.preset_id == AETHER_PRESET_ON_LAND) ? -1 : 0;
-                uint8_t lvl = (uint8_t)(66U + (next_prng() % 24U));
+                uint8_t lvl = (uint8_t)(62U + (next_prng() % 22U));
                 trigger_ambient_pad_swell(px, py, oct, lvl, 0);
             }
-            /* Next serene pad swell in 5.5 .. 8.8 seconds */
-            s_pad_bloom_ticks = (uint16_t)(165U + (next_prng() % 100U));
+            /* Generous 15 .. 28 second gap so silence and distant reverb memory can shine */
+            s_pad_bloom_ticks = (uint16_t)(450U + (next_prng() % 390U));
         }
     }
 }
@@ -1631,7 +1632,7 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
 
     const int32_t shim_fb_q15 = g_aether.shimmer_freeze
         ? 32690 /* infinite ambient chord hold */
-        : (20000 + (((int32_t)g_aether.shimmer_decay * 11600) >> 8));
+        : (21200 + (((int32_t)g_aether.shimmer_decay * 11100) >> 8)); /* long distant reverb memory */
     const int32_t shim_in_shift = g_aether.shimmer_freeze ? 5 : 2;
     const int32_t shim_mix_q8 = (int32_t)g_aether.shimmer_mix;
     const int32_t shim_amt_q8 = (int32_t)g_aether.shimmer_amount;
@@ -1698,11 +1699,13 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             shim_in_l += (sl * 3) >> 2; shim_in_r += (sr * 3) >> 2;
         }
 
-        /* --- B. Particles Continuous Voices (max 6) --- */
+        /* --- B. Particles Continuous Voices (max 6 — fade smoothly to 0 in stillness!) --- */
         for (unsigned i = 0; i < g_aether.num_particles; ++i) {
             aether_particle_t *pt = &g_aether.particles[i];
             if (!pt->active || !pt->voice_enabled) continue;
-            uint16_t tgt = (uint16_t)((pt->level * (64U + ((pt->speed_norm * 191U) >> 8))) >> 2);
+            uint16_t tgt = g_aether.sim_playing
+                ? (uint16_t)((pt->level * (64U + ((pt->speed_norm * 191U) >> 8))) >> 2)
+                : 0U;
             if (pt->env_q15 < tgt) pt->env_q15 = (uint16_t)(pt->env_q15 + 2U);
             else if (pt->env_q15 > tgt) pt->env_q15 = (uint16_t)(pt->env_q15 - 2U);
             if (pt->env_q15 < 8U) continue;
@@ -1812,6 +1815,7 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             s_tape_cur_l = (int16_t)clamp_s32(clean_l, -32767, 32767);
 
             int32_t wr_l = (tape_rec ? in_avg : 0) + ((clean_l * tape_fb_q8) >> 8) + ((s_tape_cur_r * tape_fb_q8) >> 12);
+            if (wr_l > -18 && wr_l < 18) wr_l = 0; /* dissolve cleanly into pure silence */
             s_tape_l[s_tape_pos_l] = ulaw_encode(soft_clip_q15(wr_l));
             if (++s_tape_pos_l >= safe_len_l) s_tape_pos_l = 0;
         }
@@ -1830,6 +1834,7 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             s_tape_cur_r = (int16_t)clamp_s32(clean_r, -32767, 32767);
 
             int32_t wr_r = (tape_rec ? in_avg : 0) + ((clean_r * tape_fb_q8) >> 8) + ((s_tape_cur_l * tape_fb_q8) >> 12);
+            if (wr_r > -18 && wr_r < 18) wr_r = 0; /* dissolve cleanly into pure silence */
             s_tape_r[s_tape_pos_r] = ulaw_encode(soft_clip_q15(wr_r));
             if (++s_tape_pos_r >= safe_len_r) s_tape_pos_r = 0;
         }
@@ -1850,11 +1855,11 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
         int32_t r2 = s_fdn2[s_fdn_pos[2]];
         int32_t r3 = s_fdn3[s_fdn_pos[3]];
 
-        /* Warm 1-pole damping per line */
-        s_fdn_lp[0] += ((r0 - s_fdn_lp[0]) * 11000) >> 15; r0 = s_fdn_lp[0];
-        s_fdn_lp[1] += ((r1 - s_fdn_lp[1]) * 10500) >> 15; r1 = s_fdn_lp[1];
-        s_fdn_lp[2] += ((r2 - s_fdn_lp[2]) * 9800)  >> 15; r2 = s_fdn_lp[2];
-        s_fdn_lp[3] += ((r3 - s_fdn_lp[3]) * 9200)  >> 15; r3 = s_fdn_lp[3];
+        /* Warm distant-hall 1-pole damping per line (distant reverb memory as tail fades) */
+        s_fdn_lp[0] += ((r0 - s_fdn_lp[0]) * 8600) >> 15; r0 = s_fdn_lp[0];
+        s_fdn_lp[1] += ((r1 - s_fdn_lp[1]) * 8100) >> 15; r1 = s_fdn_lp[1];
+        s_fdn_lp[2] += ((r2 - s_fdn_lp[2]) * 7600) >> 15; r2 = s_fdn_lp[2];
+        s_fdn_lp[3] += ((r3 - s_fdn_lp[3]) * 7100) >> 15; r3 = s_fdn_lp[3];
 
         /* Orthogonal 4x4 Hadamard matrix (scale = 1/2 = >>1, ZERO multiplies!) */
         int32_t m0 = (r0 + r1 + r2 + r3) >> 1;
