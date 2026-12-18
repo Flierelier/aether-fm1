@@ -8,6 +8,7 @@ on:
 jobs:
   build-fm1:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout AETHER-FM1 source
         uses: actions/checkout@v4
@@ -15,16 +16,37 @@ jobs:
       - name: Download & extract JieLi Windows Toolchain 2.5.3
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path C:\JL_dl | Out-Null
-          curl.exe --fail --location --retry 3 -o C:\JL_dl\2.5.3.exe https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe
-          Start-Process -FilePath C:\JL_dl\2.5.3.exe -ArgumentList '/S', '/D=C:\JL' -Wait
+          New-Item -ItemType Directory -Force -Path C:\JL_dl, C:\JL | Out-Null
+          Write-Host "Downloading JieLi 2.5.3.exe..."
+          curl.exe --fail --location --retry 3 --max-time 180 -o C:\JL_dl\2.5.3.exe https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe
+          Write-Host "Downloaded $((Get-Item C:\JL_dl\2.5.3.exe).Length) bytes. Trying headless extraction..."
+
+          # 1. Try 7z first (handles NSIS / 7z SFX cleanly without GUI)
+          & 7z x C:\JL_dl\2.5.3.exe -oC:\JL -y | Out-Null
           $pi32 = Get-ChildItem -Path C:\JL -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+
+          # 2. If Inno Setup, install innoextract and extract completely headlessly
           if (-not $pi32) {
-            7z x C:\JL_dl\2.5.3.exe -oC:\JL -y | Out-Null
+            Write-Host "Not 7z/NSIS; trying innoextract..."
+            choco install innoextract -y --no-progress | Out-Null
+            innoextract --silent -d C:\JL C:\JL_dl\2.5.3.exe
             $pi32 = Get-ChildItem -Path C:\JL -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           }
-          if (-not $pi32) { throw "Could not locate pi32/bin/clang.exe after extracting JieLi 2.5.3" }
+
+          # 3. Fallback: Inno Setup /VERYSILENT with strict 90s timeout
+          if (-not $pi32) {
+            Write-Host "Trying Inno Setup /VERYSILENT..."
+            $p = Start-Process -FilePath C:\JL_dl\2.5.3.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\JL' -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Installer timed out" }
+            $pi32 = Get-ChildItem -Path C:\JL -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+
+          if (-not $pi32) {
+            Get-ChildItem -Path C:\JL -Depth 3 | Out-Host
+            throw "Could not locate pi32/bin/clang.exe after extracting JieLi 2.5.3"
+          }
           $pi32Dir = Split-Path -Parent (Split-Path -Parent $pi32.FullName)
+          Write-Host "Found JieLi toolchain at: $pi32Dir"
           echo "FM1_PI32_TOOLCHAIN=$pi32Dir" >> $env:GITHUB_ENV
 
       - name: Build AETHER-FM1 Firmware (.fwsc) & Mac Browser Flasher (.html)
