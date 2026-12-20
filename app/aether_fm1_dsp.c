@@ -84,11 +84,11 @@ static uint32_t s_midi_inc[128] FM1_AUDIO_DATA;
 
 /* 17-point exponential ADSR delta LUTs (Q15 decrement per 32 samples, ZERO division in SRAM IRQ!)
  * Maps raw 0..255 -> Decay 80 ms .. 6.0 s and Release 80 ms .. 10.0 s */
-static const uint16_t s_dec_delta_lut[17] FM1_AUDIO_DATA = {
+static uint16_t s_dec_delta_lut[17] FM1_AUDIO_DATA = {
     2052, 1594, 949, 566, 362, 248, 179, 134,
     105,  83,   68,  57,  48,  41,  35,  31,  27
 };
-static const uint16_t s_rel_delta_lut[17] FM1_AUDIO_DATA = {
+static uint16_t s_rel_delta_lut[17] FM1_AUDIO_DATA = {
     2052, 1380, 696, 381, 233, 155, 110, 82,
     64,   51,   41,  34,  29,  25,  21,  19,  16
 };
