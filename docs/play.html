@@ -691,8 +691,8 @@
 
   <div class="tips-grid">
     <div class="tip-card">
-      <h3>🎹 Soft Keys &amp; Manual Timed Drones</h3>
-      <p><strong>Short tap</strong> any key (or computer keys <kbd>Z</kbd>–<kbd>M</kbd> / <kbd>Q</kbd>–<kbd>T</kbd>) to play a soft felt/harp/choir note and launch a drifting firefly. <strong>Hold any key ≥ 0.25 s</strong> to blossom a timed Drone Planet tuned to that note, fading slowly back into silence.</p>
+      <h3>🎹 True 4-Stage ADSR &amp; Timed Drones</h3>
+      <p>Play the 27 keys (or <kbd>Z</kbd>–<kbd>M</kbd> / <kbd>Q</kbd>–<kbd>T</kbd> / MIDI) with full polyphonic <strong>Attack, Decay, Sustain &amp; Release</strong>. Press <kbd>ENV</kbd> once for the live <strong>ADSR curve</strong> (<kbd>K1</kbd>–<kbd>K4</kbd>), and twice for Voice &amp; Drones. Press <kbd>SEL</kbd> (optionally while holding a key) for a timed Drone Swell.</p>
     </div>
     <div class="tip-card">
       <h3>🎛 Knobs, Pages &amp; FX2 (Chorus + Ping-Pong)</h3>
@@ -1259,7 +1259,7 @@
     ['OCT ＋', '',         1, 170, 258, 90, 34],
     ['FX',    'FX1/FX2',   2, 582, 174, 54, 48],
     ['SEL',   'Drone/Obj', 3, 645, 174, 54, 48],
-    ['ENV',   'Voice/Drn', 4, 708, 174, 54, 48],
+    ['ENV',   'ADSR/Drn',  4, 708, 174, 54, 48],
     ['LFO',   'Tape Reel', 5, 771, 174, 54, 48],
     ['EDIT',  'Move Obj',  6, 834, 174, 54, 48],
     ['GLO',   'CPU/Sys',   7, 897, 174, 54, 48],
@@ -1299,7 +1299,7 @@
     const center = wIdx >= 0 ? (wIdx + 0.5) : WHITES.filter((x) => x < k).length;
     btn.style.left = (center * 100 / 16) + '%';
     btn.innerHTML = `<i></i><span class="note-lbl">${NOTE_NAMES[k]}</span><span class="kb-lbl">${KB_HINTS[k]}</span>`;
-    btn.title = `${NOTE_NAMES[k]} (Keyboard: ${KB_HINTS[k]}) — Tap for note, hold ≥ 0.25 s for timed Drone`;
+    btn.title = `${NOTE_NAMES[k]} (Keyboard: ${KB_HINTS[k]}) — Full ADSR polyphonic note (press SEL while held to tune Drone)`;
     attachHold(btn, 1, k);
     ledElements.push([btn, 14 + k]);
     keyboard.appendChild(btn);

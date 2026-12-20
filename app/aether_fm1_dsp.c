@@ -61,7 +61,8 @@ static int32_t s_pp_out_lp_l, s_pp_out_lp_r;
 /* Lock-free single-producer/single-consumer note/grain queue from control -> audio */
 enum { AETHER_CMD_Q_LEN = 16 };
 typedef struct {
-    uint8_t type; /* 1=fm_voice, 2=grain, 3=wipe */
+    uint8_t type; /* 1=fm_voice, 2=grain, 3=wipe, 4=note_off */
+    uint8_t note_tag;
     aether_fm_voice_t fm;
     aether_grain_t gr;
 } aether_cmd_t;
@@ -80,6 +81,25 @@ static int16_t s_ulaw_dec[256] FM1_AUDIO_DATA;
 
 /* 128-entry MIDI note -> 32-bit phase increment at 44118 Hz (512 B in SRAM) */
 static uint32_t s_midi_inc[128] FM1_AUDIO_DATA;
+
+/* 17-point exponential ADSR delta LUTs (Q15 decrement per 32 samples, ZERO division in SRAM IRQ!)
+ * Maps raw 0..255 -> Decay 80 ms .. 6.0 s and Release 80 ms .. 10.0 s */
+static const uint16_t s_dec_delta_lut[17] FM1_AUDIO_DATA = {
+    2052, 1594, 949, 566, 362, 248, 179, 134,
+    105,  83,   68,  57,  48,  41,  35,  31,  27
+};
+static const uint16_t s_rel_delta_lut[17] FM1_AUDIO_DATA = {
+    2052, 1380, 696, 381, 233, 155, 110, 82,
+    64,   51,   41,  34,  29,  25,  21,  19,  16
+};
+
+static inline __attribute__((always_inline)) uint16_t lut_interp17(const uint16_t lut[17], uint8_t raw) {
+    unsigned idx = raw >> 4;
+    unsigned frac = raw & 15U;
+    int32_t a = (int32_t)lut[idx];
+    int32_t b = (int32_t)lut[idx + 1U];
+    return (uint16_t)(a + (((b - a) * (int32_t)frac) >> 4));
+}
 
 /* ============================================================================
  * 2. COMPACT INTEGER MATH & AUDIO HELPERS (100% SRAM-SAFE)
@@ -859,6 +879,7 @@ void aether_fm1_load_preset(uint8_t preset_id) {
             g_aether.particles[i].trail_y[k] = py;
         }
     }
+    aether_fm1_apply_voice_adsr(g_aether.play_voice);
     s_pad_bloom_ticks = 240U; /* calm ~8 s opening space before first distant pad */
 }
 
@@ -1035,6 +1056,8 @@ void aether_fm1_randomize_meditative(uint32_t seed) {
         }
     }
 
+    aether_fm1_apply_voice_adsr(g_aether.play_voice);
+
     /* 8. Immediately bloom 1 gossamer slow-swelling ambient pad tone, then let silence breathe */
     uint8_t pad1_y = (uint8_t)zen_range(&rng, 84, 146);
     trigger_ambient_pad_swell((uint8_t)zen_range(&rng, 56, 184), pad1_y, 0, 78, 0);
@@ -1088,18 +1111,66 @@ static void queue_grain(const aether_grain_t *g) {
     push_cmd(&cmd);
 }
 
+static void queue_note_off(uint8_t note_tag) {
+    aether_cmd_t cmd;
+    memset(&cmd, 0, sizeof cmd);
+    cmd.type = 4;
+    cmd.note_tag = note_tag;
+    push_cmd(&cmd);
+}
+
+uint32_t aether_fm1_attack_ms(uint8_t raw) {
+    return 20U + ((uint32_t)raw * (uint32_t)raw * 3980U) / 65025U;
+}
+
+uint32_t aether_fm1_decay_ms(uint8_t raw) {
+    return 80U + ((uint32_t)raw * (uint32_t)raw * 5920U) / 65025U;
+}
+
+uint32_t aether_fm1_release_ms(uint8_t raw) {
+    return 80U + ((uint32_t)raw * (uint32_t)raw * 9920U) / 65025U;
+}
+
+void aether_fm1_apply_voice_adsr(uint8_t play_voice) {
+    if (play_voice == AETHER_VOICE_FRIPP_SUSTAIN) {
+        g_aether.env_attack  = 104; /* ~680 ms silky ebow swell */
+        g_aether.env_decay   = 120; /* ~1.39 s */
+        g_aether.env_sustain = 225; /* ~88% endless singing sustain */
+        g_aether.env_release = 158; /* ~3.9 s velvet tail */
+    } else if (play_voice == AETHER_VOICE_WARM_CHOIR) {
+        g_aether.env_attack  = 160; /* ~1.58 s slow cathedral pad bloom */
+        g_aether.env_decay   = 140; /* ~1.86 s */
+        g_aether.env_sustain = 212; /* ~83% lush hold */
+        g_aether.env_release = 192; /* ~5.7 s ethereal tail */
+    } else if (play_voice == AETHER_VOICE_GLASS_HARP) {
+        g_aether.env_attack  = 44;  /* ~138 ms bowed glass bloom */
+        g_aether.env_decay   = 128; /* ~1.57 s clear decay */
+        g_aether.env_sustain = 45;  /* ~18% crystalline sustain */
+        g_aether.env_release = 136; /* ~2.9 s shimmer release */
+    } else {
+        /* ENO FELT PIANO */
+        g_aether.env_attack  = 28;  /* ~68 ms soft felt cushion */
+        g_aether.env_decay   = 108; /* ~1.14 s warm piano decay */
+        g_aether.env_sustain = 78;  /* ~31% soft sustain */
+        g_aether.env_release = 112; /* ~2.0 s natural release */
+    }
+}
+
 static void trigger_ambient_pad_swell(uint8_t x, uint8_t y, int8_t oct_off, uint8_t level, uint8_t delay_blocks) {
     aether_fm_voice_t v;
     memset(&v, 0, sizeof v);
     v.active = 1;
     v.voice_kind = 4; /* warm choir / velvet ambient pad */
+    v.env_stage = AETHER_ENV_ATTACK;
+    v.note_tag = 0xFFU; /* one-shot autonomous swell */
+    v.use_adsr = 0;
     v.delay_blocks = delay_blocks;
     v.inc_c = aether_quantize_y_to_inc(y, g_aether.scale, oct_off, g_aether.transpose_semi);
     v.inc_m = v.inc_c * 2U;
     /* Warm detuned fifth harmonic for lush Brian Eno / Apollo pad bloom */
     v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1) + (v.inc_c >> 9);
     v.attack_step = 8388607 / 132000; /* ~3.0 s ultra-smooth slow swell */
-    v.decay_mul = 32764;              /* ~10.5 s gentle meditative fade-out */
+    v.release_delta = 16;             /* ~10.3 s gentle meditative fade-out */
     v.mod_env_q15 = 380;
     v.mod_decay_mul = 32740;
     v.lp_alpha = 4200;                /* warm silky lowpass (~900 Hz) */
@@ -1120,16 +1191,19 @@ static void trigger_resonator_voice(const aether_resonator_t *r, uint8_t hit_x, 
     memset(&v, 0, sizeof v);
     v.active = 1;
     v.voice_kind = 0;
+    v.env_stage = AETHER_ENV_ATTACK;
+    v.note_tag = 0xFFU; /* one-shot resonator string */
+    v.use_adsr = 0;
     v.inc_c = aether_quantize_y_to_inc(hit_y, g_aether.scale, r->octave_offset, g_aether.transpose_semi);
     v.inc_m = (uint32_t)(((uint64_t)v.inc_c * r->harmonicity_q4) >> 4);
-    v.attack_step = (int32_t)(8388607 / 2200); /* ~50ms cushioned soft harp/bell bloom (no harsh pluck!) */
-    /* Decay multiplier per 16 samples -> release_sec_q4 (0.5..10s) */
-    uint32_t rel_blocks = (uint32_t)r->release_sec_q4 * 170U;
-    if (rel_blocks < 200U) rel_blocks = 200U;
-    uint32_t dec = 32768U - (32768U * 6U) / rel_blocks;
-    if (dec < 32000U) dec = 32000U;
-    if (dec > 32764U) dec = 32764U;
-    v.decay_mul = (uint16_t)dec;
+    v.attack_step = (int32_t)(8388607 / 2200); /* ~50ms cushioned soft harp/bell bloom */
+    /* Map release_sec_q4 (8..160 = 0.5..10 s) cleanly to release_delta */
+    uint32_t rel_ms = ((uint32_t)r->release_sec_q4 * 1000U) >> 4;
+    if (rel_ms < 250U) rel_ms = 250U;
+    uint32_t rdel = 164180U / rel_ms;
+    if (rdel < 16U) rdel = 16U;
+    if (rdel > 800U) rdel = 800U;
+    v.release_delta = (uint16_t)rdel;
     v.mod_env_q15 = ((int32_t)r->mod_index * (int32_t)(64 + ((vel * 160) >> 8))) >> 3;
     if (v.mod_env_q15 > 2600) v.mod_env_q15 = 2600;
     v.mod_decay_mul = 32660;
@@ -1144,7 +1218,7 @@ static void trigger_resonator_voice(const aether_resonator_t *r, uint8_t hit_x, 
     queue_fm_voice(&v);
 }
 
-void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_particle) {
+static void trigger_play_note(uint8_t midi_note, uint8_t velocity, uint8_t spawn_particle, uint8_t note_tag) {
     int m = (int)midi_note + (int)g_aether.transpose_semi + (int)g_aether.octave_shift * 12;
     if (m < 24) m = 24;
     if (m > 108) m = 108;
@@ -1155,7 +1229,20 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     aether_fm_voice_t v;
     memset(&v, 0, sizeof v);
     v.active = 1;
+    v.env_stage = AETHER_ENV_ATTACK;
+    v.note_tag = note_tag;
+    v.use_adsr = 1;
     v.inc_c = s_midi_inc[m];
+
+    /* Compute Attack / Decay / Sustain / Release directly from live ADSR parameters */
+    uint32_t atk_ms = aether_fm1_attack_ms(g_aether.env_attack);
+    uint32_t atk_samples = (atk_ms * 44118U) / 1000U;
+    if (atk_samples < 128U) atk_samples = 128U;
+    v.attack_step = (int32_t)(8388607U / atk_samples);
+    if (v.attack_step < 1) v.attack_step = 1;
+    v.sustain_q23 = (int32_t)g_aether.env_sustain * 32896;
+    v.decay_delta = lut_interp17(s_dec_delta_lut, g_aether.env_decay);
+    v.release_delta = lut_interp17(s_rel_delta_lut, g_aether.env_release);
 
     uint8_t pv = g_aether.play_voice;
     if (pv == AETHER_VOICE_FRIPP_SUSTAIN) {
@@ -1163,17 +1250,13 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
         v.is_vibrato = 1;
         v.inc_m = 115000U; /* ~1.18 Hz ultra-subtle breathing ebow drift (zero wobble!) */
         v.inc_o = v.inc_c + (v.inc_c >> 9);
-        v.attack_step = 8388607 / 32000; /* ~0.72 s silky ebow swell */
-        v.decay_mul = 32761;             /* ~8.5 s singing sustain */
-        v.mod_env_q15 = 1;               /* subtle proportional vibrato in render */
+        v.mod_env_q15 = 1;
         v.mod_decay_mul = 32767;
         v.lp_alpha = 4800;
     } else if (pv == AETHER_VOICE_WARM_CHOIR) {
         v.voice_kind = 4;
         v.inc_m = v.inc_c * 2U;
         v.inc_o = (uint32_t)(((uint64_t)v.inc_c * 3U) >> 1) + (v.inc_c >> 9); /* warm detuned fifth */
-        v.attack_step = 8388607 / 80000; /* ~1.8 s lush ambient pad swell */
-        v.decay_mul = 32763;             /* ~9.5 s long ethereal tail */
         v.mod_env_q15 = 380;
         v.mod_decay_mul = 32740;
         v.lp_alpha = 4200;
@@ -1181,8 +1264,6 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
         v.voice_kind = 3;
         v.inc_m = (uint32_t)(((uint64_t)v.inc_c * 44U) >> 4); /* 2.75 soft bowed glass */
         v.inc_o = v.inc_c * 2U;
-        v.attack_step = 8388607 / 6600;  /* ~150 ms bowed glass bloom (zero harsh pluck!) */
-        v.decay_mul = 32756;
         v.mod_env_q15 = 1400;
         v.mod_decay_mul = 32690;
         v.lp_alpha = 7600;
@@ -1191,8 +1272,6 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
         v.voice_kind = 1;
         v.inc_m = v.inc_c * 2U;
         v.inc_o = v.inc_c * 2U;
-        v.attack_step = 8388607 / 2400;  /* ~55 ms soft felt cushion attack */
-        v.decay_mul = 32754;
         v.mod_env_q15 = 720;
         v.mod_decay_mul = 32620;
         v.lp_alpha = 4400;
@@ -1207,16 +1286,19 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     v.tape_send = 220;
     queue_fm_voice(&v);
 
-    /* Optional Evening Star reverse-bloom echo! */
+    /* Optional Evening Star reverse-bloom echo (one-shot) */
     if (g_aether.frip_reverse) {
         aether_fm_voice_t rev;
         memset(&rev, 0, sizeof rev);
         rev.active = 1;
         rev.voice_kind = 5;
+        rev.env_stage = AETHER_ENV_ATTACK;
+        rev.note_tag = 0xFFU;
+        rev.use_adsr = 0;
         rev.delay_blocks = 160; /* ~0.46s delayed backwards bloom */
         rev.inc_c = v.inc_c * 2U;
         rev.attack_step = 8388607 / 42000; /* ~0.95s slow backwards swell */
-        rev.decay_mul = 31000;             /* crisp backwards cutoff */
+        rev.release_delta = 1800;          /* crisp backwards cutoff */
         rev.lp_alpha = 11000;
         rev.pan_l = (int16_t)(v.pan_r >> 1);
         rev.pan_r = (int16_t)(v.pan_l >> 1);
@@ -1254,6 +1336,14 @@ void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_parti
     }
 }
 
+void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_particle) {
+    trigger_play_note(midi_note, velocity, spawn_particle, (uint8_t)(128U + (midi_note & 127U)));
+}
+
+void aether_fm1_note_off(uint8_t midi_note) {
+    queue_note_off((uint8_t)(128U + (midi_note & 127U)));
+}
+
 uint8_t aether_fm1_key_to_midi(uint8_t key_index_0_26) {
     /* Map the 27 physical FM-1 keys cleanly into quantized scale degrees! */
     uint8_t y = (uint8_t)clamp_s32(226 - ((int32_t)key_index_0_26 * 196) / 26, 20, 226);
@@ -1261,7 +1351,13 @@ uint8_t aether_fm1_key_to_midi(uint8_t key_index_0_26) {
 }
 
 void aether_fm1_play_key(uint8_t key_index_0_26) {
-    aether_fm1_note_on(aether_fm1_key_to_midi(key_index_0_26), 104, 1);
+    if (key_index_0_26 >= 27U) return;
+    trigger_play_note(aether_fm1_key_to_midi(key_index_0_26), 104, 1, key_index_0_26);
+}
+
+void aether_fm1_release_key(uint8_t key_index_0_26) {
+    if (key_index_0_26 >= 27U) return;
+    queue_note_off(key_index_0_26);
 }
 
 void aether_fm1_trigger_drone(uint8_t midi_note_or_0) {
@@ -1637,6 +1733,15 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             s_tape_prev_l = s_tape_cur_l = s_tape_prev_r = s_tape_cur_r = 0;
             s_tape_lp_l = s_tape_lp_r = s_tape_hp_l = s_tape_hp_r = 0;
             s_tape_out_lp_l = s_tape_out_lp_r = 0;
+        } else if (cmd->type == 4) {
+            /* True ADSR Note-Off: smoothly transition held note(s) into Release stage */
+            uint8_t tag = cmd->note_tag;
+            for (unsigned i = 0; i < AETHER_MAX_FM_VOICES; ++i) {
+                if (s_fm_voices[i].active && s_fm_voices[i].note_tag == tag &&
+                    s_fm_voices[i].env_stage != AETHER_ENV_RELEASE) {
+                    s_fm_voices[i].env_stage = AETHER_ENV_RELEASE;
+                }
+            }
         }
         s_cmd_r = (uint8_t)((s_cmd_r + 1U) % AETHER_CMD_Q_LEN);
         ++drained;
@@ -1655,6 +1760,11 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
     }
 
     if (g_aether.frip_wipe_blocks) g_aether.frip_wipe_blocks--;
+
+    /* Pre-calculate per-block live ADSR targets (zero division in SRAM IRQ!) */
+    const int32_t live_sustain_q23 = (int32_t)g_aether.env_sustain * 32896;
+    const uint16_t live_decay_delta = lut_interp17(s_dec_delta_lut, g_aether.env_decay);
+    const uint16_t live_release_delta = lut_interp17(s_rel_delta_lut, g_aether.env_release);
 
     /* Pre-calculate per-block Frippertronics & Shimmer constants */
     const uint32_t eff_len_l = (AETHER_TAPE_L_LEN * (uint32_t)g_aether.frip_loop_scale) >> 8;
@@ -1793,23 +1903,56 @@ FM1_AUDIO_CODE void aether_fm1_render(int32_t *output_q23, unsigned frames) {
             shim_in_l += sl; shim_in_r += sr;
         }
 
-        /* --- D. Polyphonic FM Resonators & Eno/Fripp Play Voices (max 8) --- */
+        /* --- D. Polyphonic FM Resonators & True 4-Stage ADSR Play Voices (max 8) --- */
         for (unsigned i = 0; i < AETHER_MAX_FM_VOICES; ++i) {
             aether_fm_voice_t *v = &s_fm_voices[i];
             if (!v->active || v->delay_blocks) continue;
 
-            if (v->attack_step > 0) {
+            if (v->env_stage == AETHER_ENV_ATTACK) {
                 v->env_q23 += v->attack_step;
                 if (v->env_q23 >= 8388607) {
                     v->env_q23 = 8388607;
-                    v->attack_step = 0;
+                    v->env_stage = v->use_adsr ? AETHER_ENV_DECAY : AETHER_ENV_RELEASE;
                 }
-            } else if ((n & 15U) == 0U) {
-                /* Pure 32-bit exponential decay (zero 64-bit __muldi3 calls in SRAM IRQ!) */
-                v->env_q23 = ((v->env_q23 >> 8) * (int32_t)v->decay_mul) >> 7;
-                if (v->env_q23 < 512) {
-                    v->active = 0;
-                    continue;
+            } else if ((n & 31U) == 0U) {
+                /* Pure 32-bit exponential ADSR stepping @ 1378.7 Hz (zero 64-bit math / zero div!) */
+                if (v->env_stage == AETHER_ENV_DECAY) {
+                    int32_t sus = v->use_adsr ? live_sustain_q23 : v->sustain_q23;
+                    uint16_t ddel = v->use_adsr ? live_decay_delta : v->decay_delta;
+                    int32_t diff = v->env_q23 - sus;
+                    if (diff <= 1024) {
+                        v->env_q23 = sus;
+                        if (sus < 512) {
+                            v->env_q23 = 0;
+                            v->active = 0;
+                            continue;
+                        }
+                        v->env_stage = AETHER_ENV_SUSTAIN;
+                    } else {
+                        int32_t step = ((diff >> 11) * (int32_t)ddel) >> 4;
+                        if (step < 2) step = 2;
+                        v->env_q23 -= step;
+                    }
+                } else if (v->env_stage == AETHER_ENV_SUSTAIN) {
+                    /* Smoothly track live Sustain knob changes while a key/chord is held */
+                    int32_t sus = v->use_adsr ? live_sustain_q23 : v->sustain_q23;
+                    int32_t err = sus - v->env_q23;
+                    if (err > 1024 || err < -1024) {
+                        v->env_q23 += err >> 5;
+                    } else {
+                        v->env_q23 = sus;
+                    }
+                } else {
+                    /* AETHER_ENV_RELEASE */
+                    uint16_t rdel = v->use_adsr ? live_release_delta : v->release_delta;
+                    int32_t step = ((v->env_q23 >> 11) * (int32_t)rdel) >> 4;
+                    if (step < 2) step = 2;
+                    v->env_q23 -= step;
+                    if (v->env_q23 < 512) {
+                        v->env_q23 = 0;
+                        v->active = 0;
+                        continue;
+                    }
                 }
             }
 

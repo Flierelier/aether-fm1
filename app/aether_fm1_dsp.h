@@ -160,11 +160,21 @@ typedef struct {
     uint8_t cooldown[AETHER_MAX_PARTICLES];
 } aether_resonator_t;
 
+enum aether_env_stage {
+    AETHER_ENV_ATTACK  = 0,
+    AETHER_ENV_DECAY   = 1,
+    AETHER_ENV_SUSTAIN = 2,
+    AETHER_ENV_RELEASE = 3
+};
+
 typedef struct {
     uint8_t active;
     uint8_t voice_kind;         /* 0=resonator, 1=felt, 2=fripp, 3=harp, 4=choir, 5=reverse */
     uint8_t delay_blocks;       /* for reverse bloom offset */
     uint8_t is_vibrato;
+    uint8_t env_stage;          /* enum aether_env_stage */
+    uint8_t note_tag;           /* 0..26 = FM-1 key, 128..255 = MIDI note, 0xFF = one-shot */
+    uint8_t use_adsr;           /* 1 = tracks global ADSR knobs, 0 = one-shot resonator/pad */
     uint32_t phase_c;
     uint32_t phase_m;
     uint32_t phase_o;
@@ -173,7 +183,9 @@ typedef struct {
     uint32_t inc_o;
     int32_t env_q23;            /* 0 .. 8388607 */
     int32_t attack_step;        /* per sample */
-    uint16_t decay_mul;         /* Q15 exponential decay per 16 samples */
+    int32_t sustain_q23;        /* 0 .. 8388607 target sustain level */
+    uint16_t decay_delta;       /* Q15 exponential decrement per 32 samples (Attack->Sustain) */
+    uint16_t release_delta;     /* Q15 exponential decrement per 32 samples (Release->0) */
     int32_t mod_env_q15;
     uint16_t mod_decay_mul;     /* Q15 */
     int32_t lp_state;
@@ -222,6 +234,12 @@ typedef struct {
     uint8_t gravity_q6;         /* Q2.6: 64 = 1.0, range 0..160 */
     uint8_t time_scale_q6;      /* Q2.6: 64 = 1.0, range 12..160 */
     uint8_t friction;           /* 0..64 */
+
+    /* Play Voice True 4-Stage ADSR Envelope (0..255 each) */
+    uint8_t env_attack;         /* 0..255 -> 20 ms .. 4.0 s */
+    uint8_t env_decay;          /* 0..255 -> 80 ms .. 6.0 s */
+    uint8_t env_sustain;        /* 0..255 -> 0% .. 100% hold level */
+    uint8_t env_release;        /* 0..255 -> 80 ms .. 10.0 s */
 
     /* Master Shimmer Reverb */
     uint8_t shimmer_mix;        /* 0..255 */
@@ -294,8 +312,14 @@ void aether_fm1_randomize_meditative(uint32_t seed);
 void aether_fm1_physics_step(void);
 
 /* Live musician actions (control task or MIDI task via safe atomic queue) */
+void aether_fm1_apply_voice_adsr(uint8_t play_voice);
+uint32_t aether_fm1_attack_ms(uint8_t raw);
+uint32_t aether_fm1_decay_ms(uint8_t raw);
+uint32_t aether_fm1_release_ms(uint8_t raw);
 void aether_fm1_note_on(uint8_t midi_note, uint8_t velocity, uint8_t spawn_particle);
+void aether_fm1_note_off(uint8_t midi_note);
 void aether_fm1_play_key(uint8_t key_index_0_26);
+void aether_fm1_release_key(uint8_t key_index_0_26);
 uint8_t aether_fm1_key_to_midi(uint8_t key_index_0_26);
 void aether_fm1_trigger_drone(uint8_t midi_note_or_0);
 void aether_fm1_release_drone(void);

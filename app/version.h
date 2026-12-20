@@ -2,7 +2,7 @@
 #ifndef FM1_VERSION_H
 #define FM1_VERSION_H
 
-#define FM1_RELEASE_VERSION "V14"
+#define FM1_RELEASE_VERSION "V15"
 #define FM1_UPDATE_PRODUCT "FM-1_8415901"
 
 #endif
